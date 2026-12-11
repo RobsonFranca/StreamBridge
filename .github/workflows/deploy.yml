@@ -34,10 +34,16 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
+      - name: Prepare website
+        run: |
+          mkdir -p dist
+          cp -r web/. dist/
+          cp -r shared dist/shared
+
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './web'
+          path: './dist'
 
       - name: Deploy
         id: deployment
