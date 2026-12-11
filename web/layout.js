@@ -6,6 +6,40 @@
     settings.hidden = false;
   }
 
+  function initializeWebFont() {
+    const key = "chatLive.webChatFont";
+    const setting = document.getElementById("web-font-setting");
+    const input = document.getElementById("web-chat-font");
+    const value = document.getElementById("web-chat-font-value");
+    const chat = document.getElementById("chat-page");
+    try {
+      const saved = Number(localStorage.getItem(key));
+      if (Number.isInteger(saved) && saved >= Number(input.min) && saved <= Number(input.max)) {
+        input.value = String(saved);
+      }
+    } catch {
+      // Use the default when storage is unavailable.
+    }
+
+    function applyFont() {
+      const size = input.value + " px";
+      value.value = size;
+      chat.style.setProperty("--web-chat-font-size", input.value + "px");
+    }
+
+    chat.classList.add("web-chat-text");
+    setting.hidden = false;
+    applyFont();
+    input.addEventListener("input", () => {
+      applyFont();
+      try {
+        localStorage.setItem(key, input.value);
+      } catch {
+        // Keep the chosen size for this session.
+      }
+    });
+  }
+
   function loadScript(file) {
     return new Promise((resolve, reject) => {
       const script = document.createElement("script");
@@ -28,6 +62,7 @@
   if (window.StreamBridge?.isDesktop) {
     void showDesktopLayout().catch(() => showWebSettings());
   } else {
+    initializeWebFont();
     showWebSettings();
   }
 })();

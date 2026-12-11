@@ -82,6 +82,11 @@
   </div>
   <dialog id="chat-settings" aria-labelledby="chat-settings-title">
     <h2 id="chat-settings-title">Configurações do chat</h2>
+    <div class="chat-volume" id="web-font-setting" hidden>
+      <label for="web-chat-font">Tamanho da fonte do chat</label>
+      <output id="web-chat-font-value" for="web-chat-font">18 px</output>
+      <input id="web-chat-font" type="range" min="14" max="28" value="18">
+    </div>
     <fieldset class="chat-alert-settings">
       <legend>Avisos após 1 minuto sem chat</legend>
       <label class="chat-alert-setting">

@@ -211,7 +211,14 @@ button:disabled { cursor: default; opacity: .65; }
   padding-bottom: calc(20px + var(--private-notes-space, 0px));
   overflow-wrap: anywhere;
   scrollbar-color: #53535a #18181b;
+  font-size: var(--web-chat-font-size, 1rem);
 }
+
+.web-chat-text #messages :is(.time, .reply-preview) {
+  font-size: max(12px, 0.78em);
+}
+
+#web-font-setting { margin-bottom: 12px; }
 
 #resume-chat {
   position: absolute;
