@@ -1,0 +1,313 @@
+function parseTags(rawTags) {
+  const tags = {};
+  for (const item of rawTags.split(";")) {
+    const separator = item.indexOf("=");
+    if (separator !== -1) {
+      tags[item.slice(0, separator)] = item.slice(separator + 1);
+    }
+  }
+  return tags;
+}
+
+function unescapeTag(value) {
+  return value.replace(/\\([snr:\\])/g, (_, escaped) => ({
+    s: " ",
+    n: "\n",
+    r: "\r",
+    ":": ";",
+    "\\": "\\"
+  })[escaped]);
+}
+
+function twitchMessageParts(text, emoteTag) {
+  const ranges = [];
+  for (const group of (emoteTag || "").split("/")) {
+    const separator = group.indexOf(":");
+    if (separator < 1) continue;
+
+    const emoteId = group.slice(0, separator);
+    if (!/^[a-zA-Z0-9_-]+$/.test(emoteId)) continue;
+    for (const position of group.slice(separator + 1).split(",")) {
+      const match = position.match(/^(\d+)-(\d+)$/);
+      if (!match) continue;
+      const start = Number(match[1]);
+      const end = Number(match[2]);
+      if (start <= end && end < text.length) {
+        ranges.push({ start, end, emoteId });
+      }
+    }
+  }
+
+  ranges.sort((left, right) => left.start - right.start);
+  const parts = [];
+  let cursor = 0;
+  for (const range of ranges) {
+    if (range.start < cursor) continue;
+    if (range.start > cursor) {
+      parts.push({ type: "text", value: text.slice(cursor, range.start) });
+    }
+
+    const fallback = text.slice(range.start, range.end + 1);
+    parts.push({
+      type: "emote",
+      url: "https://static-cdn.jtvnw.net/emoticons/v2/"
+        + encodeURIComponent(range.emoteId) + "/default/dark/1.0",
+      alt: fallback,
+      fallback
+    });
+    cursor = range.end + 1;
+  }
+  if (cursor < text.length || parts.length === 0) {
+    parts.push({ type: "text", value: text.slice(cursor) });
+  }
+  return parts;
+}
+
+function createTwitchChat({
+  sources,
+  setSourceStatus,
+  refreshControls,
+  startConnectionTimeout,
+  failSource,
+  finishSource,
+  addMessage,
+  removeMessage,
+  addHighlightedRaid,
+  isHighlightedUser,
+  maxMessages,
+  twitchRewardStatus
+}) {
+  function addTwitchMessage(tags, prefix, text) {
+    const login = prefix.split("!")[0];
+    const moderator = tags.mod === "1" || /(?:^|,)moderator\//.test(tags.badges || "");
+    const reply = tags["reply-parent-msg-id"] ? {
+      id: tags["reply-parent-msg-id"],
+      name: unescapeTag(tags["reply-parent-display-name"] || tags["reply-parent-user-login"] || ""),
+      text: unescapeTag(tags["reply-parent-msg-body"] || "")
+    } : null;
+    addMessage(
+      "twitch",
+      unescapeTag(tags["display-name"] || login),
+      tags.color,
+      text,
+      undefined,
+      tags.emotes,
+      tags.id,
+      null,
+      { reply, highlighted: moderator || isHighlightedUser(login) }
+    );
+  }
+
+  let twitchRewards;
+  let rewardSession;
+
+  function setTwitchRewardSession(session) {
+    stopTwitchRewards();
+    rewardSession = session;
+    if (sources.twitch.status === "connected") connectTwitchRewards(sources.twitch.channel);
+  }
+
+  function stopTwitchRewards() {
+    if (twitchRewards) {
+      twitchRewards.abort();
+      twitchRewards = null;
+    }
+    twitchRewardStatus.textContent = "";
+  }
+
+  async function connectTwitchRewards(channel) {
+    if (!rewardSession) return;
+    const { token, account } = rewardSession;
+    if (account.login.toLowerCase() !== channel) {
+      twitchRewardStatus.textContent = "Os resgates ficam disponíveis no canal de @" + account.login + ".";
+      return;
+    }
+
+    const controller = new AbortController();
+    twitchRewards = controller;
+    const { signal } = controller;
+    twitchRewardStatus.textContent = "Ativando resgates da Twitch…";
+
+    try {
+      const broadcaster = { broadcaster_user_id: account.user_id };
+      const subscriptions = [
+        ["channel.channel_points_custom_reward_redemption.add", "1", broadcaster],
+        ["channel.channel_points_automatic_reward_redemption.add", "2", broadcaster]
+      ];
+      const seen = new Set();
+      const endpoint = "wss://eventsub.wss.twitch.tv/ws";
+      let activeSocket;
+      let retryTimer;
+      signal.addEventListener("abort", () => window.clearTimeout(retryTimer), { once: true });
+
+      function openSocket(url, previousSocket) {
+        const socket = new WebSocket(url);
+        const close = () => socket.close();
+        signal.addEventListener("abort", close, { once: true });
+        socket.addEventListener("close", () => {
+          signal.removeEventListener("abort", close);
+          if (signal.aborted || (activeSocket && activeSocket !== socket)) return;
+          activeSocket = null;
+          if (socket.subscriptionFailed) return;
+          twitchRewardStatus.textContent = "Reconectando aos eventos da Twitch…";
+          retryTimer = window.setTimeout(() => openSocket(endpoint), 3000);
+        });
+
+        socket.addEventListener("message", async (frame) => {
+          if (signal.aborted) return;
+          try {
+            const { metadata, payload } = JSON.parse(frame.data);
+            switch (metadata.message_type) {
+              case "session_welcome": {
+                activeSocket = socket;
+                if (previousSocket) {
+                  previousSocket.close();
+                  break;
+                }
+                const results = await Promise.all(subscriptions.map(([type, version, condition]) =>
+                  fetch("https://api.twitch.tv/helix/eventsub/subscriptions", {
+                    method: "POST",
+                    headers: {
+                      Authorization: "Bearer " + token,
+                      "Client-Id": account.client_id,
+                      "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                      type, version,
+                      condition,
+                      transport: { method: "websocket", session_id: payload.session.id }
+                    }),
+                    signal
+                  })
+                ));
+                if (signal.aborted || activeSocket !== socket) return;
+                if (results.every((result) => !result.ok)) {
+                  socket.subscriptionFailed = true;
+                  twitchRewardStatus.textContent = "Falha ao ativar eventos (HTTP "
+                    + results.map((result) => result.status).join(" / ") + ").";
+                  socket.close();
+                } else {
+                  twitchRewardStatus.textContent = results.every((result) => result.ok)
+                    ? "Resgates da Twitch ativos."
+                    : "Resgates da Twitch parcialmente ativos.";
+                }
+                break;
+              }
+              case "session_reconnect":
+                if (activeSocket === socket) openSocket(payload.session.reconnect_url, socket);
+                break;
+              case "notification": {
+                const event = payload.event;
+                if (seen.has(metadata.message_id)) break;
+                seen.add(metadata.message_id);
+                if (seen.size > maxMessages) seen.delete(seen.values().next().value);
+                addMessage("twitch", event.user_name || event.user_login || "Usuário", null,
+                  event.user_input || event.message?.text || "", event.redeemed_at, null, null,
+                  event.reward?.title || event.reward?.type?.replace(/_/g, " ") || "Pontos do canal");
+                break;
+              }
+              case "revocation":
+                twitchRewardStatus.textContent = "A Twitch revogou uma assinatura de eventos.";
+                break;
+            }
+          } catch {
+            if (!signal.aborted) {
+              twitchRewardStatus.textContent = "Erro na conexão de eventos da Twitch.";
+            }
+          }
+        });
+      }
+
+      openSocket(endpoint);
+    } catch (error) {
+      if (!signal.aborted) twitchRewardStatus.textContent = error.message;
+    }
+  }
+
+  function connectTwitch(channel) {
+    const platform = "twitch";
+    const source = sources[platform];
+    const attempt = ++source.attempt;
+    source.channel = channel;
+    source.status = "connecting";
+    setSourceStatus(platform, "conectando: " + channel + "...", "connecting");
+    refreshControls();
+    startConnectionTimeout(platform, attempt);
+
+    try {
+      source.socket = new WebSocket("wss://irc-ws.chat.twitch.tv:443");
+    } catch (error) {
+      failSource(platform, attempt, "erro ao iniciar conexão: " + error.message);
+      return;
+    }
+
+    const currentSocket = source.socket;
+    currentSocket.addEventListener("open", () => {
+      if (source.socket !== currentSocket || source.attempt !== attempt) return;
+      const guest = "justinfan" + String(Math.floor(Math.random() * 1000000)).padStart(6, "0");
+      currentSocket.send("CAP REQ :twitch.tv/tags twitch.tv/commands\r\n");
+      currentSocket.send("PASS SCHMOOPIIE\r\n");
+      currentSocket.send("NICK " + guest + "\r\n");
+      currentSocket.send("USER " + guest + " 8 * :" + guest + "\r\n");
+      currentSocket.send("JOIN #" + channel + "\r\n");
+    });
+
+    currentSocket.addEventListener("message", (event) => {
+      if (source.socket !== currentSocket || source.attempt !== attempt) return;
+      for (const line of String(event.data).split("\r\n")) {
+        if (!line) continue;
+
+        if (line.startsWith("PING ")) {
+          currentSocket.send(line.replace(/^PING/, "PONG") + "\r\n");
+          continue;
+        }
+
+        if (source.status === "connecting" && line.includes(" 366 ")) {
+          finishSource(platform, attempt);
+          connectTwitchRewards(channel);
+          continue;
+        }
+
+        const deletion = line.match(/^@([^ ]+) :[^ ]+ CLEARMSG /);
+        if (deletion) {
+          removeMessage(platform, parseTags(deletion[1])["target-msg-id"]);
+          continue;
+        }
+
+        const match = line.match(/^@([^ ]+) :([^ ]+) PRIVMSG #[^ ]+ :(.*)$/);
+        if (match) {
+          addTwitchMessage(parseTags(match[1]), match[2], match[3]);
+          continue;
+        }
+
+        const notice = line.match(/^@([^ ]+) :[^ ]+ USERNOTICE #[^ ]+(?: :(.*))?$/);
+        if (notice) {
+          const tags = parseTags(notice[1]);
+          if (tags["msg-id"] === "raid") {
+            const login = tags["msg-param-login"] || tags.login;
+            addHighlightedRaid(platform, login, unescapeTag(tags["msg-param-displayName"] || ""),
+              tags["msg-param-viewerCount"], notice[2]);
+          }
+        }
+      }
+    });
+
+    currentSocket.addEventListener("error", () => {
+      if (source.socket === currentSocket && source.attempt === attempt) {
+        failSource(platform, attempt, "erro de conexão; verifique a internet");
+      }
+    });
+
+    currentSocket.addEventListener("close", () => {
+      if (source.socket !== currentSocket || source.attempt !== attempt) return;
+      source.socket = null;
+      clearTimeoutFor(source);
+      stopTwitchRewards();
+      source.status = "idle";
+      setSourceStatus(platform, "conexão encerrada", "idle");
+      refreshControls();
+    });
+  }
+
+  return { connectTwitch, stopTwitchRewards, setTwitchRewardSession };
+}
