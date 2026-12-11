@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'web/**'
+      - 'shared/**'
       - '.github/workflows/deploy.yml'
 
   workflow_dispatch:
@@ -39,6 +40,7 @@ jobs:
           mkdir -p dist
           cp -r web/. dist/
           cp -r shared dist/shared
+          sed -i 's|\.\./shared/|./shared/|g' dist/index.html
 
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
