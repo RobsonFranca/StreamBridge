@@ -72,9 +72,9 @@ function createKickChat({
         null, null, redemption.reward?.title || redemption.reward_title || "Pontos do canal");
     } else if (data.sender && typeof data.content === "string") {
       const identity = data.sender.identity;
-      const moderator = [identity?.badges, identity?.badges_v2].some((badges) =>
-        Array.isArray(badges) && badges.some((badge) =>
-          badge?.type === "moderator" || badge?.badge_type === "moderator"));
+      const roles = [identity?.badges, identity?.badges_v2]
+        .filter(Array.isArray).flat().map(badge => badge?.badge_type ?? badge?.type);
+      const moderator = roles.includes("moderator");
       const original = data.metadata?.original_message;
       const reply = original || data.type === "reply" || data.thread_parent_id ? {
         id: original?.id ?? data.thread_parent_id,
@@ -84,7 +84,8 @@ function createKickChat({
       addMessage("kick", data.sender.username || data.sender.slug || "Usuário",
         identity?.color, data.content, data.created_at, null, data.id, null, {
           reply,
-          highlighted: moderator || [data.sender.username, data.sender.slug].some(isHighlightedUser)
+          highlighted: moderator || [data.sender.username, data.sender.slug].some(isHighlightedUser),
+          author: { userId: data.sender.id ?? data.sender.user_id, roles }
         });
     }
   }

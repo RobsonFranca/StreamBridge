@@ -36,6 +36,8 @@
   const customHighlights = document.getElementById("custom-highlights");
   const highlightUsers = document.getElementById("highlight-users");
   const chatWindowAlert = document.getElementById("chat-window-alert");
+  const alertTitle = document.getElementById("chat-window-alert-title");
+  const alertAuthor = document.getElementById("chat-window-alert-author");
   const empty = document.getElementById("empty");
   const count = document.getElementById("count");
   const maxMessages = 300;
@@ -100,7 +102,7 @@
   }
 
   chatAlertEnabled.addEventListener("change", () => {
-    if (!chatAlertEnabled.checked) clearVisualAlert();
+    if (!chatAlertEnabled.checked && !alertedRow?.classList.contains("priority-alert")) clearVisualAlert();
     saveAlertSettings();
   });
 
@@ -159,31 +161,50 @@
 
   function clearVisualAlert() {
     window.clearTimeout(visualAlertTimer);
-    alertedRow?.classList.remove("chat-alert");
+    alertedRow?.classList.remove("chat-alert", "priority-alert");
     alertedRow = null;
     chatWindowAlert.hidden = true;
   }
 
-  function showVisualAlert(row) {
+  function showVisualAlert(row, priority) {
+    if (!priority && alertedRow?.classList.contains("priority-alert")) return;
     clearVisualAlert();
     const divider = document.createElement("span");
     divider.className = "new-chat-divider";
-    divider.textContent = "Novas mensagens";
+    divider.textContent = priority ? "Aviso prioritário" : "Novas mensagens";
     row.append(divider);
     row.classList.add("chat-alert");
+    row.classList.toggle("priority-alert", Boolean(priority));
     alertedRow = row;
+    alertTitle.textContent = priority?.argumentText ?? "Nova mensagem no chat";
+    alertAuthor.textContent = priority ? priority.author + " · " + sources[priority.platform].label : "";
     chatWindowAlert.hidden = false;
     visualAlertTimer = window.setTimeout(clearVisualAlert, 3000);
   }
+
+  commandManager.register({
+    name: "force", description: "Exibe um aviso prioritário no chat.", syntax: "!force [mensagem]",
+    handler(context) {
+      showVisualAlert(context.row, context);
+      if (chatSoundEnabled.checked) playChatAlert();
+    }
+  });
+  commandManager.register({
+    name: "note", description: "Adiciona uma anotação privada que você pode dispensar.",
+    syntax: "!note [mensagem]", aliases: ["fixed"], handler: initializePrivateNotes()
+  });
+  commandManager.restore();
   let followingChat = true;
   let lastScrollTop = messages.scrollTop;
 
   function scrollChatToBottom() {
+    if (main.hidden) return;
     messages.scrollTop = messages.scrollHeight;
     lastScrollTop = messages.scrollTop;
   }
 
   function followChat() {
+    if (main.hidden) return;
     const scrollTop = messages.scrollTop;
     const atBottom = messages.scrollHeight - messages.clientHeight - scrollTop <= 4;
     if (atBottom || scrollTop < lastScrollTop) followingChat = atBottom;
@@ -216,7 +237,7 @@
     setChatExpanded(!main.classList.contains("chat-expanded"));
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !chatSettings.open && main.classList.contains("chat-expanded")) {
+    if (event.key === "Escape" && !document.querySelector("dialog[open]") && main.classList.contains("chat-expanded")) {
       setChatExpanded(false);
     }
   });
@@ -302,7 +323,7 @@
   }
 
   function addMessage(platform, nickname, color, text, timestamp, emoteTag, id, rewardTitle,
-    { reply, highlighted, eventLabel } = {}) {
+    { reply, highlighted, eventLabel, author } = {}) {
     followChat();
     let sentAt = timestamp ? new Date(timestamp) : new Date();
     if (Number.isNaN(sentAt.getTime())) {
@@ -315,7 +336,11 @@
     if (rewardTitle) row.classList.add("event-highlight");
     if (!rewardTitle && !eventLabel) {
       const now = performance.now();
-      if (lastChatActivity !== null && now - lastChatActivity >= chatAlertIdleTime) {
+      const executed = author && commandManager.dispatch({
+        platform, channel: sources[platform].channel, author: nickname, text, eventId: id, row,
+        userId: author.userId, roles: author.roles
+      });
+      if (executed !== "force" && lastChatActivity !== null && now - lastChatActivity >= chatAlertIdleTime) {
         if (chatAlertEnabled.checked) showVisualAlert(row);
         if (chatSoundEnabled.checked) playChatAlert();
       }
@@ -351,6 +376,7 @@
     const name = document.createElement("span");
     name.className = "name";
     name.textContent = nickname;
+    if (author?.userId != null) name.title = platform + ":" + author.userId;
     if (/^#[0-9a-f]{6}$/i.test(color || "")) {
       name.style.color = color;
     }

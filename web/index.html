@@ -4,56 +4,82 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="twitch-client-id" content="x8u3p0wx4fmx1dh21kz4mjxl7tsgoy">
-  <title>Visualizador de chat Twitch e Kick</title>
+  <title>StreamBridge</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="workspace.css">
 </head>
 <body>
-  <main>
-    <header>
-      <h1>Chat ao vivo</h1>
-      <p class="hint">Preencha os canais que deseja acompanhar. As mensagens dos dois aparecerão juntas.</p>
-      <form id="connect-form">
-        <label class="channel-field">
-          <span class="channel-label"><img id="twitch-icon" class="platform-icon" src="https://assets.twitch.tv/assets/favicon-32-5c61aa63605bca4f740d.png" alt="">Canal Twitch</span>
-          <input id="twitch-channel" type="text" placeholder="Nome do canal" autocomplete="off">
-        </label>
-        <label class="channel-field">
-          <span class="channel-label"><img id="kick-icon" class="platform-icon" src="https://static.kick.com/kick-logo-k.svg" alt="">Canal Kick</span>
-          <input id="kick-channel" type="text" placeholder="Nome do canal" autocomplete="off">
-        </label>
-        <button id="connect-button" type="submit">Conectar</button>
-      </form>
-      <details>
-        <summary id="twitch-reward-settings">Resgates da Twitch (opcional)</summary>
-        <p class="hint">A Twitch faz charme: pra mostrar os resgates de pontos, só com login na conta dona do canal. O chat vai de boa sem login.</p>
-        <button id="twitch-login" type="button">Entrar com a Twitch</button>
-        <button id="twitch-logout" type="button" hidden>Sair da Twitch</button>
-        <p id="twitch-login-status" class="hint" role="status"></p>
-        <p id="twitch-reward-status" class="hint" role="status"></p>
-      </details>
-      <details id="custom-highlights" hidden>
-        <summary>Usuários em destaque</summary>
-        <p class="hint">Moderadores do canal já recebem destaque automático.</p>
-        <label class="channel-field">
-          <span>Nomes de usuário da Twitch ou da Kick, separados por vírgula</span>
-          <input id="highlight-users" type="text" placeholder="ex.: nome1, nome2" autocomplete="off" spellcheck="false">
-        </label>
-      </details>
-    </header>
-    <div class="connection-info">
-      <span id="twitch-status" class="source-status" data-state="idle" role="status">Twitch: desconectado</span>
-      <span id="kick-status" class="source-status" data-state="idle" role="status">Kick: desconectado</span>
-      <span id="count" role="status">0 mensagens</span>
-      <button id="open-chat-settings" type="button" aria-haspopup="dialog" aria-controls="chat-settings">Configurações</button>
-      <button id="expand-chat" type="button" aria-controls="messages" hidden>Tela cheia</button>
-    </div>
-    <section id="messages" tabindex="0" aria-live="polite" aria-label="Mensagens do chat">
-      <div id="message-list">
-        <p id="empty">As mensagens novas aparecerão aqui após a conexão.</p>
+  <div class="app-shell" id="app-shell">
+    <aside class="sidebar" aria-label="Menu lateral" hidden>
+      <div class="sidebar-header">
+        <button id="toggle-sidebar" class="sidebar-toggle" type="button" aria-controls="module-nav"
+          aria-expanded="true" aria-label="Recolher menu" title="Recolher menu" data-icon="menu"></button>
+        <span class="brand">StreamBridge</span>
       </div>
-    </section>
-    <button id="resume-chat" type="button" hidden>Voltar para o chat automático</button>
-  </main>
+      <nav id="module-nav" class="module-nav" aria-label="Módulos">
+        <button type="button" data-module="chat" data-icon="chat" title="Chat" aria-label="Chat" aria-current="page"><span>Chat</span></button>
+        <button type="button" data-module="music" data-icon="music" title="Músicas" aria-label="Músicas"><span>Músicas</span></button>
+        <button type="button" data-module="overlays" data-icon="layers" title="Overlays" aria-label="Overlays"><span>Overlays</span></button>
+        <button type="button" data-module="commands" data-icon="terminal" title="Comandos" aria-label="Comandos"><span>Comandos</span></button>
+        <button type="button" data-module="permissions" data-icon="shield" title="Permissões" aria-label="Permissões"><span>Permissões</span></button>
+        <button type="button" data-module="connections" data-icon="link" title="Conexões" aria-label="Conexões"><span>Conexões</span></button>
+        <button type="button" data-module="settings" data-icon="settings" title="Configurações" aria-label="Configurações"><span>Configurações</span></button>
+      </nav>
+    </aside>
+    <div class="workspace">
+      <main id="chat-page">
+        <header>
+          <h1>Chat ao vivo</h1>
+          <p class="hint">Preencha os canais que deseja acompanhar. As mensagens dos dois aparecerão juntas.</p>
+          <form id="connect-form">
+            <label class="channel-field">
+              <span class="channel-label"><img id="twitch-icon" class="platform-icon" src="https://assets.twitch.tv/assets/favicon-32-5c61aa63605bca4f740d.png" alt="">Canal Twitch</span>
+              <input id="twitch-channel" type="text" placeholder="Nome do canal" autocomplete="off">
+            </label>
+            <label class="channel-field">
+              <span class="channel-label"><img id="kick-icon" class="platform-icon" src="https://static.kick.com/kick-logo-k.svg" alt="">Canal Kick</span>
+              <input id="kick-channel" type="text" placeholder="Nome do canal" autocomplete="off">
+            </label>
+            <button id="connect-button" type="submit">Conectar</button>
+          </form>
+          <details>
+            <summary id="twitch-reward-settings">Resgates da Twitch (opcional)</summary>
+            <p class="hint">A Twitch faz charme: pra mostrar os resgates de pontos, só com login na conta dona do canal. O chat vai de boa sem login.</p>
+            <button id="twitch-login" type="button">Entrar com a Twitch</button>
+            <button id="twitch-logout" type="button" hidden>Sair da Twitch</button>
+            <p id="twitch-login-status" class="hint" role="status"></p>
+            <p id="twitch-reward-status" class="hint" role="status"></p>
+          </details>
+          <details id="custom-highlights" hidden>
+            <summary>Usuários em destaque</summary>
+            <p class="hint">Moderadores do canal já recebem destaque automático.</p>
+            <label class="channel-field">
+              <span>Nomes de usuário da Twitch ou da Kick, separados por vírgula</span>
+              <input id="highlight-users" type="text" placeholder="ex.: nome1, nome2" autocomplete="off" spellcheck="false">
+            </label>
+          </details>
+        </header>
+        <div class="connection-info">
+          <span id="twitch-status" class="source-status" data-state="idle" role="status">Twitch: desconectado</span>
+          <span id="kick-status" class="source-status" data-state="idle" role="status">Kick: desconectado</span>
+          <span id="count" role="status">0 mensagens</span>
+          <button id="open-chat-settings" type="button" aria-haspopup="dialog" aria-controls="chat-settings">Configurações</button>
+          <button id="expand-chat" type="button" aria-controls="messages" hidden>Tela cheia</button>
+        </div>
+        <section id="messages" tabindex="0" aria-live="polite" aria-label="Mensagens do chat">
+          <div id="message-list">
+            <p id="empty">As mensagens novas aparecerão aqui após a conexão.</p>
+          </div>
+        </section>
+        <details id="private-notes" class="private-notes" hidden>
+          <summary>Anotações privadas</summary>
+          <ul id="private-note-list" aria-live="polite"></ul>
+        </details>
+        <button id="resume-chat" type="button" hidden>Voltar para o chat automático</button>
+      </main>
+      <div id="module-pages" hidden></div>
+    </div>
+  </div>
   <dialog id="chat-settings" aria-labelledby="chat-settings-title">
     <h2 id="chat-settings-title">Configurações do chat</h2>
     <fieldset class="chat-alert-settings">
@@ -74,16 +100,44 @@
       <button id="chat-sound-test" type="button" aria-describedby="chat-sound-status">Testar som</button>
       <p id="chat-sound-status" class="hint" role="status"></p>
     </fieldset>
+    <div id="web-command-settings" hidden>
+      <details>
+        <summary>Comandos</summary>
+        <div class="module-grid" id="web-command-controls"></div>
+      </details>
+      <details>
+        <summary>Permissões dos comandos</summary>
+        <div class="module-grid" id="web-command-permissions"></div>
+      </details>
+    </div>
     <form method="dialog" class="chat-settings-actions">
       <button>Fechar</button>
     </form>
   </dialog>
-  <div id="chat-window-alert" aria-hidden="true" hidden><strong>Nova mensagem no chat</strong></div>
+  <dialog id="private-note-reader" aria-labelledby="private-note-reader-title">
+    <h2 id="private-note-reader-title">Anotação privada</h2>
+    <p id="private-note-reader-author" class="hint"></p>
+    <p id="private-note-reader-text"></p>
+    <form method="dialog" class="chat-settings-actions">
+      <button>Fechar</button>
+    </form>
+  </dialog>
+  <div id="chat-window-alert" role="status" hidden>
+    <div class="chat-alert-banner">
+      <strong id="chat-window-alert-title">Nova mensagem no chat</strong>
+      <span id="chat-window-alert-author"></span>
+    </div>
+  </div>
 
   <script src="../shared/events.js"></script>
   <script src="../shared/twitch.js"></script>
   <script src="../shared/kick.js"></script>
   <script src="twitch-auth.js"></script>
+  <script src="desktop-bridge.js"></script>
+  <script src="commands.js"></script>
+  <script src="private-notes.js"></script>
   <script src="app.js"></script>
+  <script src="command-settings.js"></script>
+  <script src="layout.js"></script>
 </body>
 </html>

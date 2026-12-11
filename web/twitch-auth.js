@@ -5,7 +5,7 @@ function initializeTwitchLogin({ captureChat, restoreChat, setSession }) {
   const clientId = document.querySelector('meta[name="twitch-client-id"]').content.trim();
   const scope = "channel:read:redemptions";
   const pendingKey = "streamBridge.twitchAuthorization";
-  const redirectUri = new URL(location.pathname, location.origin === "null"
+  const redirectUri = window.streamBridgeTwitchRedirect ?? new URL(location.pathname, location.origin === "null"
     ? location.href : location.origin).href;
   let session;
   let validationTimer;
@@ -84,7 +84,7 @@ function initializeTwitchLogin({ captureChat, restoreChat, setSession }) {
     const { searchParams } = url;
     const state = searchParams.get("state");
     const code = searchParams.get("code");
-    const denied = searchParams.get("error") === "access_denied";
+    const errorCode = searchParams.get("error");
     for (const param of ["code", "state", "scope", "error", "error_description"]) {
       searchParams.delete(param);
     }
@@ -98,8 +98,11 @@ function initializeTwitchLogin({ captureChat, restoreChat, setSession }) {
         throw new Error("O pedido de login não pôde ser confirmado. Tente novamente.");
       }
       restoreChat(pending.chat);
-      if (!code) throw new Error(denied ? "Login cancelado. Pode seguir com o chat."
-        : "A Twitch não concluiu o login. Tente novamente.");
+      if (!code) {
+        throw new Error(errorCode === "access_denied" ? "Login cancelado. Pode seguir com o chat."
+          : errorCode === "desktop_login_failed" ? "O app não recebeu o retorno do navegador. Tente novamente."
+            : "A Twitch não concluiu o login. Tente novamente.");
+      }
 
       status.textContent = "Concluindo o login da Twitch…";
       const response = await fetch("https://id.twitch.tv/oauth2/token", {

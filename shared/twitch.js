@@ -79,7 +79,12 @@ function createTwitchChat({
 }) {
   function addTwitchMessage(tags, prefix, text) {
     const login = prefix.split("!")[0];
-    const moderator = tags.mod === "1" || /(?:^|,)moderator\//.test(tags.badges || "");
+    const badges = (tags.badges || "").split(",").map(badge => badge.split("/")[0]);
+    const moderator = tags.mod === "1" || badges.includes("moderator");
+    const roles = [];
+    if (badges.includes("broadcaster")) roles.push("broadcaster");
+    if (moderator) roles.push("moderator");
+    if (tags.vip === "1" || badges.includes("vip")) roles.push("vip");
     const reply = tags["reply-parent-msg-id"] ? {
       id: tags["reply-parent-msg-id"],
       name: unescapeTag(tags["reply-parent-display-name"] || tags["reply-parent-user-login"] || ""),
@@ -94,7 +99,7 @@ function createTwitchChat({
       tags.emotes,
       tags.id,
       null,
-      { reply, highlighted: moderator || isHighlightedUser(login) }
+      { reply, highlighted: moderator || isHighlightedUser(login), author: { userId: tags["user-id"], roles } }
     );
   }
 
