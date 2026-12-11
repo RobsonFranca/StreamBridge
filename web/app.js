@@ -4,6 +4,21 @@
     twitch: document.getElementById("twitch-channel"),
     kick: document.getElementById("kick-channel")
   };
+  for (const [platform, input] of Object.entries(channelInputs)) {
+    const storageKey = "chatLive.channel." + platform;
+    try {
+      input.value = localStorage.getItem(storageKey) ?? input.value;
+    } catch {
+      // Keep the default when local storage is unavailable.
+    }
+    input.addEventListener("input", () => {
+      try {
+        localStorage.setItem(storageKey, input.value.trim());
+      } catch {
+        // The channel is still available for the current session.
+      }
+    });
+  }
   const connectButton = document.getElementById("connect-button");
   const expandChat = document.getElementById("expand-chat");
   const main = expandChat.closest("main");
@@ -31,6 +46,7 @@
   let visualAlertTimer;
   let alertedRow;
   const highlightStorageKey = "chatLive.highlightUsers";
+  const alertSettingsKey = "chatLive.alertSettings";
   try {
     highlightUsers.value = localStorage.getItem(highlightStorageKey) || "";
   } catch {
@@ -50,8 +66,42 @@
     return highlightUsers.value.toLowerCase().split(/[\s,;]+/)
       .some((entry) => entry.replace(/^@/, "") === name);
   }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(alertSettingsKey));
+    if (saved) {
+      chatAlertEnabled.checked = saved.visual === true;
+      chatSoundEnabled.checked = saved.sound === true;
+      if (Number.isInteger(saved.volume) && saved.volume >= 0 && saved.volume <= 100) {
+        chatSoundVolume.value = String(saved.volume);
+      }
+    }
+  } catch {
+    // Keep the form defaults when saved settings are unavailable.
+  }
+  chatSoundVolumeValue.value = chatSoundVolume.value + "%";
+
+  function saveAlertSettings() {
+    try {
+      localStorage.setItem(alertSettingsKey, JSON.stringify({
+        visual: chatAlertEnabled.checked,
+        sound: chatSoundEnabled.checked,
+        volume: chatSoundVolume.valueAsNumber
+      }));
+    } catch {
+      // Settings still apply for the current session.
+    }
+  }
+
+  if (chatSoundEnabled.checked) {
+    document.addEventListener("click", () => {
+      if (chatSoundEnabled.checked && !alertAudio) void enableAlertAudio();
+    }, { once: true });
+  }
+
   chatAlertEnabled.addEventListener("change", () => {
     if (!chatAlertEnabled.checked) clearVisualAlert();
+    saveAlertSettings();
   });
 
   document.getElementById("open-chat-settings").addEventListener("click", () => {
@@ -60,6 +110,7 @@
 
   chatSoundVolume.addEventListener("input", () => {
     chatSoundVolumeValue.value = chatSoundVolume.value + "%";
+    saveAlertSettings();
   });
 
   async function enableAlertAudio() {
@@ -76,9 +127,9 @@
   }
 
   chatSoundEnabled.addEventListener("change", async () => {
-    if (chatSoundEnabled.checked && !await enableAlertAudio()) {
-      chatSoundEnabled.checked = false;
-    }
+    saveAlertSettings();
+    if (chatSoundEnabled.checked) await enableAlertAudio();
+    else chatSoundStatus.textContent = "";
   });
 
   chatSoundTest.addEventListener("click", async () => {
@@ -461,6 +512,7 @@
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (chatSoundEnabled.checked && alertAudio?.state !== "running") void enableAlertAudio();
 
     const platforms = Object.keys(sources);
     const connecting = platforms.filter((platform) => sources[platform].status === "connecting");
