@@ -17,3 +17,11 @@ function clearTimeoutFor(source) {
   }
 }
 
+function chatEventCount(value) {
+  const count = /^(?:0|[1-9]\d*)$/.test(String(value)) ? Number(value) : 0;
+  return Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+
+function formatChatEventCount(count, singular, plural) {
+  return count + " " + (count === 1 ? singular : plural);
+}

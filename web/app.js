@@ -333,7 +333,7 @@
     const row = document.createElement("p");
     row.className = "message";
     if (highlighted) row.classList.add("user-highlight");
-    if (rewardTitle) row.classList.add("event-highlight");
+    if (rewardTitle || eventLabel) row.classList.add("event-highlight");
     if (!rewardTitle && !eventLabel) {
       const now = performance.now();
       const executed = author && commandManager.dispatch({
@@ -419,14 +419,9 @@
     empty.hidden = Boolean(messages.querySelector(".message"));
   }
 
-  function addHighlightedRaid(platform, login, displayName, viewers, text) {
-    if (typeof login !== "string" || !isHighlightedUser(login)) return;
-    const viewerCount = /^\d+$/.test(String(viewers)) ? Number(viewers) : null;
-    const label = platform === "twitch" ? "Raid" : "Host";
-    const eventLabel = viewerCount === null ? label
-      : label + " de " + viewerCount + (viewerCount === 1 ? " espectador" : " espectadores");
-    addMessage(platform, displayName || login, null, typeof text === "string" ? text : "",
-      null, null, null, null, { highlighted: true, eventLabel });
+  function addChatEvent(platform, { name, label, text, timestamp, id, emotes }) {
+    addMessage(platform, typeof name === "string" && name.trim() ? name : "Usuário",
+      null, typeof text === "string" ? text : "", timestamp, emotes, id, null, { eventLabel: label });
   }
 
   function disconnectSource(platform) {
@@ -498,7 +493,7 @@
     finishSource,
     addMessage,
     removeMessage,
-    addHighlightedRaid,
+    addChatEvent,
     isHighlightedUser,
     maxMessages,
     twitchRewardStatus
@@ -513,7 +508,7 @@
     finishSource,
     addMessage,
     removeMessage,
-    addHighlightedRaid,
+    addChatEvent,
     isHighlightedUser,
     maxMessages
   });

@@ -42,7 +42,7 @@
             </label>
             <button id="connect-button" type="submit">Conectar</button>
           </form>
-          <details>
+          <details class="web-only">
             <summary id="twitch-reward-settings">Resgates da Twitch (opcional)</summary>
             <p class="hint">A Twitch faz charme: pra mostrar os resgates de pontos, só com login na conta dona do canal. O chat vai de boa sem login.</p>
             <button id="twitch-login" type="button">Entrar com a Twitch</button>
@@ -63,7 +63,7 @@
           <span id="twitch-status" class="source-status" data-state="idle" role="status">Twitch: desconectado</span>
           <span id="kick-status" class="source-status" data-state="idle" role="status">Kick: desconectado</span>
           <span id="count" role="status">0 mensagens</span>
-          <button id="open-chat-settings" type="button" aria-haspopup="dialog" aria-controls="chat-settings">Configurações</button>
+          <button id="open-chat-settings" class="web-only" type="button" aria-haspopup="dialog" aria-controls="chat-settings">Configurações</button>
           <button id="expand-chat" type="button" aria-controls="messages" hidden>Tela cheia</button>
         </div>
         <section id="messages" tabindex="0" aria-live="polite" aria-label="Mensagens do chat">

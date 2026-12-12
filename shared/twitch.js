@@ -72,7 +72,7 @@ function createTwitchChat({
   finishSource,
   addMessage,
   removeMessage,
-  addHighlightedRaid,
+  addChatEvent,
   isHighlightedUser,
   maxMessages,
   twitchRewardStatus
@@ -101,6 +101,34 @@ function createTwitchChat({
       null,
       { reply, highlighted: moderator || isHighlightedUser(login), author: { userId: tags["user-id"], roles } }
     );
+  }
+
+  function addTwitchNotice(tags, text) {
+    const displayName = unescapeTag(tags["display-name"] || tags.login || "");
+    const sentAt = chatEventCount(tags["tmi-sent-ts"]) || undefined;
+    const type = tags["msg-id"];
+    let name = displayName;
+    let label;
+    if (type === "raid") {
+      name = unescapeTag(tags["msg-param-displayName"] || tags["msg-param-login"] || "") || displayName;
+      const viewers = chatEventCount(tags["msg-param-viewerCount"]);
+      label = viewers ? "Raid · " + formatChatEventCount(viewers, "espectador", "espectadores") : "Raid";
+    } else if (type === "sub" || type === "resub") {
+      label = type === "sub" ? "Nova inscrição" : "Renovação de inscrição";
+      const months = chatEventCount(tags["msg-param-cumulative-months"]);
+      const streak = tags["msg-param-should-share-streak"] === "1"
+        ? chatEventCount(tags["msg-param-streak-months"]) : 0;
+      if (months) label += " · " + formatChatEventCount(months, "mês", "meses");
+      if (streak) label += " · " + formatChatEventCount(streak, "mês seguido", "meses seguidos");
+    } else if (type === "viewermilestone" && tags["msg-param-category"] === "watch-streak") {
+      const streams = chatEventCount(tags["msg-param-value"]);
+      label = "Sequência de lives";
+      if (streams) label += " · " + formatChatEventCount(streams, "live seguida", "lives seguidas");
+    } else {
+      return;
+    }
+
+    addChatEvent("twitch", { name, label, text, timestamp: sentAt, id: tags.id, emotes: tags.emotes });
   }
 
   let twitchRewards;
@@ -286,14 +314,7 @@ function createTwitchChat({
         }
 
         const notice = line.match(/^@([^ ]+) :[^ ]+ USERNOTICE #[^ ]+(?: :(.*))?$/);
-        if (notice) {
-          const tags = parseTags(notice[1]);
-          if (tags["msg-id"] === "raid") {
-            const login = tags["msg-param-login"] || tags.login;
-            addHighlightedRaid(platform, login, unescapeTag(tags["msg-param-displayName"] || ""),
-              tags["msg-param-viewerCount"], notice[2]);
-          }
-        }
+        if (notice) addTwitchNotice(parseTags(notice[1]), notice[2]);
       }
     });
 

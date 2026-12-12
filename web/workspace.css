@@ -14,6 +14,14 @@
 
 .app-shell.desktop-layout { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
 .app-shell[data-collapsed="true"] { --sidebar-width: var(--sidebar-compact); }
+/* Elementos exclusivos da Web */
+.desktop-layout .web-only {
+    display: none !important;
+}
+/* Elementos exclusivos do Desktop */
+.app-shell:not(.desktop-layout) .desktop-only {
+    display: none !important;
+}
 
 .sidebar {
   min-width: 0;

@@ -34,14 +34,15 @@ function createKickChat({
   finishSource,
   addMessage,
   removeMessage,
-  addHighlightedRaid,
+  addChatEvent,
   isHighlightedUser,
   maxMessages
 }) {
   function handleKickEvent(packet, seenRewards) {
     const event = typeof packet.event === "string" ? packet.event.split("\\").pop() : "";
     if (!["ChatMessageEvent", "ChatMessageSentEvent", "MessageDeletedEvent",
-      "ChatMessageDeletedEvent", "RewardRedeemedEvent", "StreamHostEvent"].includes(event)) return;
+      "ChatMessageDeletedEvent", "RewardRedeemedEvent", "StreamHostEvent", "StreamHostedEvent",
+      "SubscriptionEvent", "ChannelSubscriptionEvent"].includes(event)) return;
 
     let data;
     try {
@@ -53,9 +54,15 @@ function createKickChat({
 
     if (event === "MessageDeletedEvent" || event === "ChatMessageDeletedEvent") {
       removeMessage("kick", data.message?.id ?? data.message_id ?? data.id);
-    } else if (event === "StreamHostEvent") {
-      addHighlightedRaid("kick", data.host_username, data.host_username,
-        data.number_viewers, data.optional_message);
+    } else if (event === "StreamHostEvent" || event === "StreamHostedEvent") {
+      const viewers = chatEventCount(data.number_viewers);
+      const label = viewers ? "Host · " + formatChatEventCount(viewers, "espectador", "espectadores") : "Host";
+      addChatEvent("kick", { name: data.host_username, label, text: data.optional_message, timestamp: data.created_at });
+    } else if (event === "SubscriptionEvent" || event === "ChannelSubscriptionEvent") {
+      const months = chatEventCount(data.months);
+      let label = months > 1 ? "Renovação de inscrição" : "Inscrição";
+      if (months) label += " · " + formatChatEventCount(months, "mês", "meses");
+      addChatEvent("kick", { name: data.username, label, timestamp: data.created_at });
     } else if (event === "RewardRedeemedEvent") {
       const redemption = data.redemption || data;
       const id = redemption.id ?? redemption.redemption_id;
