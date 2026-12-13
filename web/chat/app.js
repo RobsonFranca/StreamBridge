@@ -1,10 +1,8 @@
 (() => {
-  const form = document.getElementById("connect-form");
-  const channelInputs = {
-    twitch: document.getElementById("twitch-channel"),
-    kick: document.getElementById("kick-channel")
-  };
-  for (const [platform, input] of Object.entries(channelInputs)) {
+  const connections = Object.fromEntries([...document.querySelectorAll("[data-chat-source]")].map(form => [
+    form.dataset.chatSource, { form, input: form.querySelector("input"), button: form.querySelector("button") }
+  ]));
+  for (const [platform, { input }] of Object.entries(connections)) {
     const storageKey = "chatLive.channel." + platform;
     try {
       input.value = localStorage.getItem(storageKey) ?? input.value;
@@ -19,7 +17,6 @@
       }
     });
   }
-  const connectButton = document.getElementById("connect-button");
   const expandChat = document.getElementById("expand-chat");
   const main = expandChat.closest("main");
   const twitchRewardStatus = document.getElementById("twitch-reward-status");
@@ -193,6 +190,7 @@
     name: "note", description: "Adiciona uma anotação privada que você pode dispensar.",
     syntax: "!note [mensagem]", aliases: ["fixed"], handler: initializePrivateNotes()
   });
+  if (window.StreamBridge?.isDesktop) registerMusicCommands();
   commandManager.restore();
   let followingChat = true;
   let lastScrollTop = messages.scrollTop;
@@ -253,35 +251,15 @@
   }
 
   function refreshControls() {
-    const platforms = Object.keys(sources);
-    const connecting = platforms.some((platform) => sources[platform].status === "connecting");
-    const connectedCount = platforms.filter((platform) => sources[platform].status === "connected").length;
-    expandChat.hidden = connectedCount === 0;
+    expandChat.hidden = !Object.values(sources).some(source => source.status === "connected");
     if (expandChat.hidden && main.classList.contains("chat-expanded")) setChatExpanded(false);
-    const requestedPlatforms = platforms.filter((platform) => channelInputs[platform].value.trim());
-    const allRequestedConnected = requestedPlatforms.length > 0
-      && requestedPlatforms.every((platform) =>
-        sources[platform].status === "connected"
-          && sources[platform].channel === channelInputs[platform].value.trim().toLowerCase()
-      );
-
-    for (const platform of platforms) {
-      channelInputs[platform].disabled =
-        sources[platform].status === "connecting" || sources[platform].status === "connected";
-    }
-
-    if (connecting) {
-      connectButton.textContent = "Cancelar";
-      connectButton.classList.add("disconnect");
-    } else if (connectedCount > 0 && allRequestedConnected) {
-      connectButton.textContent = connectedCount === 1 ? "Desconectar" : "Desconectar ambos";
-      connectButton.classList.add("disconnect");
-    } else if (connectedCount > 0) {
-      connectButton.textContent = "Conectar o restante";
-      connectButton.classList.remove("disconnect");
-    } else {
-      connectButton.textContent = "Conectar";
-      connectButton.classList.remove("disconnect");
+    for (const [platform, { input, button }] of Object.entries(connections)) {
+      const { status, label } = sources[platform];
+      const action = status === "connecting" ? "Cancelar" : status === "connected" ? "Desconectar" : "Conectar";
+      input.disabled = status === "connecting" || status === "connected";
+      button.textContent = action;
+      button.setAttribute("aria-label", action + " " + label);
+      button.classList.toggle("disconnect", input.disabled);
     }
   }
 
@@ -297,11 +275,11 @@
     resumeChat.hidden = true;
   }
 
-  function appendMessageContent(row, platform, text, emoteTag) {
-    const parts = platform === "twitch"
-      ? twitchMessageParts(text, emoteTag)
-      : kickMessageParts(text);
+  function messageParts(platform, text, emoteTag) {
+    return platform === "twitch" ? twitchMessageParts(text, emoteTag) : kickMessageParts(text);
+  }
 
+  function appendMessageContent(row, parts) {
     for (const part of parts) {
       if (part.type === "text") {
         row.appendChild(document.createTextNode(part.value));
@@ -357,7 +335,7 @@
       preview.textContent = reply.name ? "Respondendo a @" + reply.name : "Respondendo a uma mensagem";
       if (reply.text) {
         preview.append(document.createTextNode(" — "));
-        appendMessageContent(preview, platform, reply.text);
+        appendMessageContent(preview, messageParts(platform, reply.text));
       }
       row.append(preview);
     }
@@ -388,7 +366,8 @@
       row.append(reward);
       if (text) row.append(document.createTextNode(" — "));
     }
-    appendMessageContent(row, platform, text, emoteTag);
+    const parts = messageParts(platform, text, emoteTag);
+    appendMessageContent(row, parts);
     empty.hidden = true;
     messageList.appendChild(row);
     messageCount += 1;
@@ -399,6 +378,11 @@
 
     count.textContent = messageCount + (messageCount === 1 ? " mensagem" : " mensagens");
     if (followingChat) scrollChatToBottom();
+    if (author && !rewardTitle && !eventLabel) {
+      window.publishOverlayChat?.({ platform, channel: sources[platform].channel, id, name: nickname,
+        userId: author.userId, login: author.login, roles: author.roles, isBot: author.isBot,
+        color, text, timestamp: sentAt.toISOString(), parts, badges: author.badges, reply });
+    }
   }
 
   function removeMessage(platform, id) {
@@ -512,18 +496,23 @@
     isHighlightedUser,
     maxMessages
   });
+  const platforms = {
+    twitch: { connect: connectTwitch, pattern: /^[a-z0-9_]{1,25}$/ },
+    kick: { connect: connectKick, pattern: /^[a-z0-9_-]{1,25}$/ }
+  };
 
   initializeTwitchLogin({
     captureChat() {
       return Object.fromEntries(Object.keys(sources).map((platform) => [
-        platform, { input: channelInputs[platform].value, channel: sources[platform].channel,
+        platform, { input: connections[platform].input.value, channel: sources[platform].channel,
           active: ["connecting", "connected"].includes(sources[platform].status) }
       ]));
     },
     restoreChat(chat) {
-      for (const [platform, connect] of [["twitch", connectTwitch], ["kick", connectKick]]) {
-        const previous = chat[platform];
-        channelInputs[platform].value = previous.input;
+      for (const [platform, { connect }] of Object.entries(platforms)) {
+        const previous = chat?.[platform];
+        if (!previous) continue;
+        connections[platform].input.value = previous.input;
         if (previous.active) connect(previous.channel);
       }
       refreshControls();
@@ -531,64 +520,26 @@
     setSession: setTwitchRewardSession
   });
 
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (chatSoundEnabled.checked && alertAudio?.state !== "running") void enableAlertAudio();
-
-    const platforms = Object.keys(sources);
-    const connecting = platforms.filter((platform) => sources[platform].status === "connecting");
-    if (connecting.length > 0) {
-      connecting.forEach(disconnectSource);
-      return;
-    }
-
-    const channels = {
-      twitch: channelInputs.twitch.value.trim().replace(/^#/, "").toLowerCase(),
-      kick: channelInputs.kick.value.trim().replace(/^#/, "").toLowerCase()
-    };
-    const requestedPlatforms = platforms.filter((platform) => channels[platform]);
-    if (requestedPlatforms.length === 0) {
-      setSourceStatus("twitch", "informe ao menos um canal", "error");
-      setSourceStatus("kick", "informe ao menos um canal", "error");
-      return;
-    }
-
-    const allRequestedConnected = requestedPlatforms.every((platform) =>
-      sources[platform].status === "connected"
-        && sources[platform].channel === channels[platform]
-    );
-    if (allRequestedConnected) {
-      requestedPlatforms.forEach(disconnectSource);
-      return;
-    }
-
-    if (!platforms.some((platform) => sources[platform].status === "connected")) {
-      resetMessages();
-    }
-
-    for (const platform of requestedPlatforms) {
+  for (const [platform, { form, input }] of Object.entries(connections)) {
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (chatSoundEnabled.checked && alertAudio?.state !== "running") void enableAlertAudio();
       const source = sources[platform];
-      const validChannel = platform === "kick"
-        ? /^[a-z0-9_-]{1,25}$/.test(channels[platform])
-        : /^[a-z0-9_]{1,25}$/.test(channels[platform]);
-      if (!validChannel) {
-        setSourceStatus(platform, "nome de canal inválido", "error");
-        continue;
+      if (source.status === "connecting" || source.status === "connected") {
+        disconnectSource(platform);
+        return;
       }
-      if (source.status === "connected" && source.channel === channels[platform]) {
-        continue;
+      const channel = input.value.trim().replace(/^#/, "").toLowerCase();
+      const { connect, pattern } = platforms[platform];
+      if (!pattern.test(channel)) {
+        setSourceStatus(platform, channel ? "nome de canal inválido" : "informe o canal", "error");
+        input.focus();
+        return;
       }
-      if (source.status === "connected") {
-        setSourceStatus(platform, "desconecte para trocar de canal", "error");
-        continue;
-      }
-
-      channelInputs[platform].value = channels[platform];
-      if (platform === "kick") {
-        connectKick(channels[platform]);
-      } else {
-        connectTwitch(channels[platform]);
-      }
-    }
-  });
+      if (!Object.values(sources).some(item => item.status === "connecting" || item.status === "connected")) resetMessages();
+      input.value = channel;
+      connect(channel);
+    });
+  }
+  refreshControls();
 })();

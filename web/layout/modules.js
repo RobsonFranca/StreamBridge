@@ -1,0 +1,137 @@
+(() => {
+  document.getElementById("module-pages").innerHTML = `
+    <section class="module-page music-page" id="music-page" aria-labelledby="music-title" hidden>
+      <div class="panel-heading music-heading">
+        <h1 id="music-title">Músicas</h1>
+        <div class="action-row">
+          <button type="button" class="secondary" id="music-home" disabled>Início</button>
+          <button type="button" class="secondary" id="music-reload" disabled>Atualizar</button>
+          <button type="button" class="secondary" id="music-external" title="A sessão fica no navegador externo" disabled>Entrar pelo navegador</button>
+          <button type="button" class="secondary" id="music-collapse" aria-controls="music-panel" aria-expanded="true">Recolher painel</button>
+        </div>
+      </div>
+      <div class="music-browser-tabs" id="music-browser-tabs" aria-label="Abas do player" hidden>
+        <span class="music-browser-tab" id="music-main-tab">YouTube Music</span>
+        <div class="music-browser-tab" id="music-request-tab" hidden>
+          <span id="music-request-tab-title">Pedido musical</span>
+          <button type="button" class="secondary" id="music-close-request-tab" aria-label="Fechar aba do pedido" title="Fechar aba do pedido">×</button>
+        </div>
+      </div>
+      <div class="music-workspace">
+        <div id="music-surface" class="music-surface">
+          <div class="music-start">
+            <h2>YouTube Music</h2>
+            <p id="music-start-status" class="hint">Abra o player para pesquisar e ouvir músicas.</p>
+            <button type="button" id="music-start" disabled>Abrir player</button>
+          </div>
+        </div>
+        <div id="music-divider" class="music-divider" role="separator" tabindex="0" aria-label="Largura do painel musical"
+          aria-orientation="vertical" aria-controls="music-panel" aria-valuemin="220" aria-valuemax="600" aria-valuenow="292"></div>
+        <aside id="music-panel" class="panel music-panel" aria-label="Painel do StreamBridge">
+          <h2>Player do StreamBridge</h2>
+          <p id="music-connection" class="hint" role="status">Player fechado</p>
+          <div id="music-controls"></div>
+          <label class="module-field">Mini player no chat
+            <select id="music-mini-mode">
+              <option value="expanded">Expandido</option><option value="compact">Compacto</option><option value="hidden">Oculto</option>
+            </select>
+          </label>
+        </aside>
+      </div>
+      <p id="music-error" class="hint" role="status" hidden></p>
+    </section>
+    <section class="module-page" id="overlays-page" aria-labelledby="overlays-title" hidden>
+      <h1 id="overlays-title">Overlays</h1>
+      <span class="pill" id="overlay-server-status" role="status">Consultando servidor...</span>
+      <div class="overlay-category-tabs" role="tablist" aria-label="Categoria de overlay">
+        <button class="secondary" type="button" role="tab" id="overlay-tab-chat" data-overlay-category="chat" aria-selected="true" aria-controls="overlay-category-config" disabled>Chat</button>
+        <button class="secondary" type="button" role="tab" id="overlay-tab-music" data-overlay-category="music" aria-selected="false" aria-controls="overlay-category-config" tabindex="-1" disabled>Player</button>
+      </div>
+      <div class="overlay-category-config" id="overlay-category-config" role="tabpanel" aria-labelledby="overlay-tab-chat" hidden>
+      <article class="panel" id="chat-overlay-settings">
+        <div class="panel-heading">
+          <h2 id="overlay-category-title"></h2>
+        </div>
+        <p class="hint"><span id="overlay-client-count">0</span> clientes conectados</p>
+        <div class="action-row">
+          <button class="secondary" type="button" id="overlay-create" disabled>Novo do padrão</button>
+          <button class="secondary" type="button" id="overlay-import" disabled>Importar ZIP</button>
+        </div>
+        <div class="overlay-project-grid" id="overlay-projects" role="group" aria-label="Overlays da categoria"></div>
+        <p class="hint" id="overlay-action-status" role="status"></p>
+        <div id="overlay-editor"></div>
+      </article>
+      <details class="panel">
+        <summary>Configurações globais da categoria</summary>
+        <form id="overlay-config-form">
+          <fieldset class="module-fields" disabled>
+            <legend>Aparência, filtros e servidor</legend>
+            <label class="module-field">Porta do servidor
+              <input name="port" type="number" min="1024" max="65535" required>
+            </label>
+            <div id="overlay-global-fields" class="module-grid"></div>
+            <button class="secondary" type="submit">Aplicar configurações</button>
+            <p class="hint" id="overlay-global-status" role="status"></p>
+          </fieldset>
+        </form>
+      </details>
+      </div>
+    </section>
+    <section class="module-page" id="commands-page" aria-labelledby="commands-title" hidden>
+      <h1 id="commands-title">Comandos</h1>
+      <div class="command-categories" id="desktop-command-controls"></div>
+    </section>
+    <section class="module-page" id="connections-page" aria-labelledby="connections-title" hidden>
+      <h1 id="connections-title">Conexões</h1>
+      <div class="module-grid">
+        <article class="panel platform-card platform-twitch">
+          <h2>Twitch</h2>
+          <p class="source-status" id="twitch-card-status" role="status"></p>
+          <p class="hint" id="twitch-card-account"></p>
+          <button class="secondary" type="button" data-chat-target="twitch-reward-settings">Gerenciar conta</button>
+        </article>
+        <article class="panel platform-card platform-kick">
+          <h2>Kick</h2>
+          <p class="source-status" id="kick-card-status" role="status"></p>
+          <p class="hint">O chat da Kick usa o nome do canal.</p>
+          <button class="secondary" type="button" data-chat-target="kick-channel">Gerenciar canal</button>
+        </article>
+        <article class="panel platform-card platform-youtube">
+          <h2>YouTube Music</h2>
+          <p id="music-connection-card" class="hint">Player fechado</p>
+          <button class="secondary" type="button" id="music-connections-open">Abrir Músicas</button>
+        </article>
+      </div>
+    </section>
+    <section class="module-page" id="settings-page" aria-labelledby="settings-title" hidden>
+      <h1 id="settings-title">Configurações</h1>
+      <div class="module-grid">
+        <article class="panel" aria-labelledby="app-info-title">
+          <h2 id="app-info-title">Informações do aplicativo</h2>
+          <dl class="app-info-list">
+            <dt>Ambiente</dt><dd id="app-environment">Web</dd>
+            <dt>Versão do aplicativo</dt><dd id="app-version">—</dd>
+            <dt>Versão do protocolo</dt><dd id="app-protocol">—</dd>
+            <dt>Comunicação</dt><dd id="app-bridge-status" role="status">Disponível no Desktop</dd>
+          </dl>
+          <button class="secondary" type="button" id="app-ping" hidden disabled>Testar comunicação</button>
+          <p id="app-ping-result" class="hint" role="status" hidden></p>
+        </article>
+        <article class="panel">
+          <h2>Notificações do chat</h2>
+          <p class="hint">Configure o aviso visual, o som e o volume.</p>
+          <button class="secondary" id="settings-open-alerts" type="button" aria-haspopup="dialog" aria-controls="chat-settings">Abrir ajustes de avisos</button>
+        </article>
+        <article class="panel">
+          <h2>Aparência</h2>
+          <label class="check-field"><input type="checkbox" id="settings-collapse-sidebar"> Mostrar apenas ícones no menu</label>
+        </article>
+        <article class="panel">
+          <h2>Aplicativo e janelas</h2>
+          <p class="hint">As opções de comportamento da janela ainda estão indisponíveis.</p>
+          <label class="check-field"><input type="checkbox" disabled> Manter a janela sempre no topo</label>
+        </article>
+      </div>
+    </section>
+  `;
+})();

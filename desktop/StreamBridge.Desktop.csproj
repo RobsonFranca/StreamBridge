@@ -7,8 +7,11 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Content Include="Music/youtube-music.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Overlays/chat/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../web/**/*" Link="assets/web/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../shared/**/*" Link="assets/shared/%(RecursiveDir)%(Filename)%(Extension)"

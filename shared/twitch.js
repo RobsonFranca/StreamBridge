@@ -77,14 +77,55 @@ function createTwitchChat({
   maxMessages,
   twitchRewardStatus
 }) {
+  let badgeLookup;
+
+  async function loadBadges(lookup, key) {
+    if (lookup.catalogs.has(key)) return;
+    const catalog = new Map();
+    lookup.catalogs.set(key, catalog);
+    const endpoint = key === "global" ? "/global" : "?broadcaster_id=" + encodeURIComponent(key);
+    try {
+      const response = await fetch("https://api.twitch.tv/helix/chat/badges" + endpoint, {
+        headers: lookup.headers, signal: lookup.controller.signal
+      });
+      if (!response.ok) return;
+      const { data } = await response.json();
+      for (const set of data) {
+        for (const version of set.versions) {
+          const url = version.image_url_2x || version.image_url_1x;
+          if (typeof url === "string" && url.startsWith("https://static-cdn.jtvnw.net/badges/")) {
+            catalog.set(set.set_id + "/" + version.id, url);
+          }
+        }
+      }
+    } catch {
+      // The overlay keeps its standard badge images and symbols when the catalog is unavailable.
+    }
+  }
+
   function addTwitchMessage(tags, prefix, text) {
     const login = prefix.split("!")[0];
-    const badges = (tags.badges || "").split(",").map(badge => badge.split("/")[0]);
+    const room = tags["room-id"];
+    if (badgeLookup && /^[0-9]+$/.test(room ?? "") && !badgeLookup.catalogs.has(room)) {
+      if (badgeLookup.catalogs.size >= 12) {
+        const stale = [...badgeLookup.catalogs.keys()].find(key => key !== "global");
+        badgeLookup.catalogs.delete(stale);
+      }
+      void loadBadges(badgeLookup, room);
+    }
+    const chatBadges = (tags.badges || "").split(",").filter(Boolean).map(badge => {
+      const [name, version] = badge.split("/");
+      const url = badgeLookup?.catalogs.get(room)?.get(badge) ?? badgeLookup?.catalogs.get("global")?.get(badge);
+      return { name, version, url };
+    });
+    const badges = chatBadges.map(badge => badge.name);
     const moderator = tags.mod === "1" || badges.includes("moderator");
     const roles = [];
     if (badges.includes("broadcaster")) roles.push("broadcaster");
     if (moderator) roles.push("moderator");
     if (tags.vip === "1" || badges.includes("vip")) roles.push("vip");
+    if (tags.subscriber === "1" || badges.includes("subscriber")) roles.push("subscriber");
+    if (badges.includes("founder")) roles.push("founder");
     const reply = tags["reply-parent-msg-id"] ? {
       id: tags["reply-parent-msg-id"],
       name: unescapeTag(tags["reply-parent-display-name"] || tags["reply-parent-user-login"] || ""),
@@ -95,11 +136,12 @@ function createTwitchChat({
       unescapeTag(tags["display-name"] || login),
       tags.color,
       text,
-      undefined,
+      chatEventCount(tags["tmi-sent-ts"]) || undefined,
       tags.emotes,
       tags.id,
       null,
-      { reply, highlighted: moderator || isHighlightedUser(login), author: { userId: tags["user-id"], roles } }
+      { reply, highlighted: moderator || isHighlightedUser(login),
+        author: { userId: tags["user-id"], login, roles, badges: chatBadges, isBot: badges.includes("bot") } }
     );
   }
 
@@ -137,6 +179,16 @@ function createTwitchChat({
   function setTwitchRewardSession(session) {
     stopTwitchRewards();
     rewardSession = session;
+    badgeLookup?.controller.abort();
+    badgeLookup = null;
+    if (session && window.StreamBridge?.isDesktop) {
+      badgeLookup = {
+        controller: new AbortController(), catalogs: new Map(),
+        headers: { Authorization: "Bearer " + session.token, "Client-Id": session.account.client_id }
+      };
+      void loadBadges(badgeLookup, "global");
+      if (/^[0-9]+$/.test(session.account.user_id)) void loadBadges(badgeLookup, session.account.user_id);
+    }
     if (sources.twitch.status === "connected") connectTwitchRewards(sources.twitch.channel);
   }
 

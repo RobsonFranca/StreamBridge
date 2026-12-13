@@ -39,13 +39,14 @@ function createCommandManager({ storage, desktop, now = () => performance.now() 
     Object.assign(command, settings);
   }
 
-  function register({ name, description, syntax, handler, environment = "all", capability,
+  function register({ name, description, syntax, handler, category = "chat", environment = "all", capability, allowEmpty = false,
+    available = true,
     enabled = true, aliases = [], cooldown = 0, permissions = ["broadcaster", "moderator"], users = [] }) {
     if (!validName.test(name) || typeof handler !== "function" ||
         [...registered.values()].some(command => command.name === name || command.aliases.includes(name))) {
       throw new Error("Nome de comando inválido ou já registrado.");
     }
-    registered.set(name, { name, description, syntax, handler, environment, capability, aliases: [] });
+    registered.set(name, { name, description, syntax, handler, category, environment, capability, allowEmpty, available, aliases: [] });
     try {
       configure(name, { enabled, aliases, cooldown, permissions, users });
     } catch (error) {
@@ -55,8 +56,8 @@ function createCommandManager({ storage, desktop, now = () => performance.now() 
   }
 
   function list() {
-    return Array.from(registered.values(), ({ name, description, syntax, enabled, aliases, cooldown, permissions, users }) =>
-      ({ name, description, syntax, enabled, aliases: [...aliases], cooldown, permissions: [...permissions], users: [...users] }));
+    return [...registered.values()].filter(command => command.available).map(({ name, description, syntax, category, enabled, aliases, cooldown, permissions, users }) =>
+      ({ name, description, syntax, category, enabled, aliases: [...aliases], cooldown, permissions: [...permissions], users: [...users] }));
   }
 
   function readSettings() {
@@ -71,6 +72,15 @@ function createCommandManager({ storage, desktop, now = () => performance.now() 
   return {
     register,
     list,
+    isCommand(text) {
+      const name = /^!([a-z0-9_-]+)(?=\s|$)/i.exec(text?.trim() ?? "")?.[1].toLowerCase();
+      return [...registered.values()].some(command => command.available &&
+        (command.name === name || command.aliases.includes(name)));
+    },
+    isPrivateNote(text) {
+      const name = /^!([a-z0-9_-]+)(?=\s|$)/i.exec(text?.trim() ?? "")?.[1].toLowerCase();
+      return name === "note" || name === "fixed" || registered.get("note")?.aliases.includes(name) === true;
+    },
     remove(name) {
       lastRun.delete(name);
       return registered.delete(name);
@@ -78,7 +88,7 @@ function createCommandManager({ storage, desktop, now = () => performance.now() 
     restore() {
       const saved = readSettings();
       // Apply saved aliases together so an alias can move between commands across reloads.
-      const restoredAliases = list().map(command => {
+      const restoredAliases = [...registered.values()].map(command => {
         const aliases = saved[command.name]?.aliases;
         return [command.name, Array.isArray(aliases) ? aliases.filter(alias => typeof alias === "string") : command.aliases];
       });
@@ -110,11 +120,12 @@ function createCommandManager({ storage, desktop, now = () => performance.now() 
       }
     },
     dispatch(message) {
-      const match = /^!([a-z0-9_-]+)\s+([\s\S]+)$/i.exec(message.text.trim());
+      const match = /^!([a-z0-9_-]+)(?:\s+([\s\S]+))?$/i.exec(message.text.trim());
       if (!match || !message.eventId) return null;
       const alias = match[1].toLowerCase();
       const command = registered.get(alias) ?? [...registered.values()].find(item => item.aliases.includes(alias));
-      if (!command?.enabled || (command.environment === "desktop" && !desktop(command.capability))) return null;
+      if (!command?.available || !command.enabled || (!match[2] && !command.allowEmpty) ||
+          (command.environment === "desktop" && !desktop(command.capability))) return null;
       if (!command.permissions.includes("everyone") && !command.permissions.some(role => message.roles.includes(role)) &&
           (message.userId == null || !command.users.includes(message.platform + ":" + message.userId))) return null;
 
@@ -127,9 +138,10 @@ function createCommandManager({ storage, desktop, now = () => performance.now() 
       if (time - (lastRun.get(command.name) ?? -Infinity) < command.cooldown * 1000) return null;
       lastRun.set(command.name, time);
       try {
-        const argumentText = match[2].trim();
+        const argumentText = (match[2] ?? "").trim();
         Promise.resolve(command.handler({ ...message, eventKey, command: command.name, alias,
-          argumentText, args: argumentText.split(/\s+/) }))
+          argumentText, args: argumentText ? argumentText.split(/\s+/) : [],
+          allowedRoles: command.permissions, allowedUsers: command.users }))
           .catch(error => console.error("Erro ao executar comando:", command.name, error));
         return command.name;
       } catch (error) {
@@ -145,3 +157,48 @@ const commandManager = createCommandManager({
   desktop: capability => window.StreamBridge?.status === "connected" &&
     (!capability || window.StreamBridge.hasCapability(capability))
 });
+
+function registerMusicCommands() {
+  // Keep the other commands configured for a future live bot.
+  const liveCommands = new Set(["addmusic", "music"]);
+  const viewers = ["everyone"];
+  const mods = ["broadcaster", "moderator"];
+  const streamer = ["broadcaster"];
+  const commands = {
+    player: [
+      ["music", "Consultar a música atual", "", viewers],
+      ["skip", "Pular a música", "", mods],
+      ["pause", "Pausar a música", "", mods],
+      ["play", "Retomar a música", "", mods],
+      ["volume", "Ajustar o volume", " [0-100]", streamer]
+    ],
+    requests: [
+      ["addmusic", "Solicitar uma música", " [link]", viewers],
+      ["queue", "Consultar a fila", "", viewers],
+      ["cancelmusic", "Cancelar o próprio pedido", "", viewers],
+      ["removemusic", "Remover um pedido", " [id do pedido]", mods],
+      ["blockmusic", "Bloquear pedidos de um usuário", " [plataforma:id]", mods],
+      ["unblockmusic", "Desbloquear um usuário", " [plataforma:id]", mods],
+      ["clearqueue", "Limpar a fila", "", streamer],
+      ["sr", "Ativar ou desativar pedidos", " [on/off]", streamer]
+    ]
+  };
+  for (const [category, entries] of Object.entries(commands)) {
+    for (const [name, description, argument, permissions] of entries) {
+      commandManager.register({ name, description, syntax: "!" + name + argument, permissions, category,
+        available: liveCommands.has(name),
+        environment: "desktop", capability: "music.requests.chat", allowEmpty: !argument || name === "addmusic",
+        cooldown: name === "music" || name === "queue" ? 5 : 0,
+        async handler({ author, platform, userId, argumentText, roles, allowedRoles, allowedUsers }) {
+          try {
+            const reply = await window.StreamBridge.invoke("music.requests.chat", {
+              command: name, text: argumentText, roles, allowedRoles, allowedUsers,
+              user: { platform, id: userId == null ? "" : String(userId), username: author }
+            });
+            window.musicCommandFeedback?.(reply);
+          } catch (error) { window.musicCommandFeedback?.(error.message); }
+        }
+      });
+    }
+  }
+}

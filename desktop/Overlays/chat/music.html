@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overlay de música · StreamBridge</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  #music-overlay {
+    padding: 8px;
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(var(--enter-x, 0), var(--enter-y, 0));
+    transition: opacity 280ms ease, transform 280ms ease, visibility 0s linear 280ms;
+  }
+  #music-overlay[data-visible="true"] { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  #music-overlay[data-entrance="none"] { transition: none; }
+  #music-overlay[data-entrance="up"] { --enter-y: 24px; }
+  #music-overlay[data-entrance="down"] { --enter-y: -24px; }
+  #music-overlay[data-entrance="left"] { --enter-x: 24px; }
+  #music-overlay[data-entrance="right"] { --enter-x: -24px; }
+  @media (prefers-reduced-motion: reduce) { #music-overlay { transition: none; } }
+</style>
+<script defer src="/overlays/chat-template.js"></script>
+<script defer src="/overlays/music.js"></script>
+</head><body><main id="music-overlay"></main></body></html>
+

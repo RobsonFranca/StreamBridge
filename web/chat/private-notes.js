@@ -2,16 +2,12 @@ function initializePrivateNotes() {
   const key = "chatLive.privateNotes.v1";
   const panel = document.getElementById("private-notes");
   const summary = panel.querySelector("summary");
+  const count = summary.querySelector(".private-note-count");
   const list = document.getElementById("private-note-list");
   const reader = document.getElementById("private-note-reader");
   const readerAuthor = document.getElementById("private-note-reader-author");
   const readerText = document.getElementById("private-note-reader-text");
-  const chat = document.getElementById("chat-page");
   const messages = document.getElementById("messages");
-  const panelResize = new ResizeObserver(() => {
-    chat.style.setProperty("--private-notes-space", panel.offsetHeight + "px");
-  });
-  panelResize.observe(panel);
   let notes = [];
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -33,7 +29,9 @@ function initializePrivateNotes() {
 
   function refreshPanel() {
     panel.hidden = notes.length === 0;
-    summary.textContent = (panel.open ? "Anotações privadas" : "Notas") + " (" + notes.length + ")";
+    const unread = notes.filter(note => note.unread === true).length;
+    panel.dataset.unread = String(unread > 0);
+    count.textContent = unread ? `${unread} ${unread === 1 ? "nova" : "novas"}` : String(notes.length);
     if (panel.hidden) panel.open = false;
   }
 
@@ -46,6 +44,7 @@ function initializePrivateNotes() {
     const text = document.createElement("p");
     const read = document.createElement("button");
     const dismiss = document.createElement("button");
+    item.dataset.unread = String(note.unread === true);
     author.className = "hint";
     author.textContent = note.author + " · " + (note.platform === "twitch" ? "Twitch" : "Kick");
     text.textContent = note.text;
@@ -58,6 +57,12 @@ function initializePrivateNotes() {
       readerAuthor.textContent = author.textContent;
       readerText.textContent = note.text;
       reader.showModal();
+      if (note.unread === true) {
+        note.unread = false;
+        item.dataset.unread = "false";
+        save();
+        refreshPanel();
+      }
     });
     dismiss.type = "button";
     dismiss.className = "private-note-dismiss";
@@ -80,7 +85,7 @@ function initializePrivateNotes() {
   refreshPanel();
   return ({ eventKey, argumentText, author, platform }) => {
     if (notes.some(note => note.id === eventKey)) return;
-    const note = { id: eventKey, text: argumentText, author, platform };
+    const note = { id: eventKey, text: argumentText, author, platform, unread: true };
     notes.push(note);
     render(note);
     save();

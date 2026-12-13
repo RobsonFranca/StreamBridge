@@ -38,15 +38,18 @@ function createKickChat({
   isHighlightedUser,
   maxMessages
 }) {
-  function handleKickEvent(packet, seenRewards) {
-    const event = typeof packet.event === "string" ? packet.event.split("\\").pop() : "";
+  function handleKickEvent(packet, seenRewards, subscriberBadges) {
+    const publication = packet?.push?.pub;
+    const payload = publication?.data ?? packet;
+    const eventName = payload?.event ?? publication?.tags?.event;
+    const event = typeof eventName === "string" ? eventName.split("\\").pop() : "";
     if (!["ChatMessageEvent", "ChatMessageSentEvent", "MessageDeletedEvent",
       "ChatMessageDeletedEvent", "RewardRedeemedEvent", "StreamHostEvent", "StreamHostedEvent",
       "SubscriptionEvent", "ChannelSubscriptionEvent"].includes(event)) return;
 
     let data;
     try {
-      data = typeof packet.data === "string" ? JSON.parse(packet.data) : packet.data;
+      data = typeof payload.data === "string" ? JSON.parse(payload.data) : payload.data;
     } catch {
       return;
     }
@@ -79,8 +82,16 @@ function createKickChat({
         null, null, redemption.reward?.title || redemption.reward_title || "Pontos do canal");
     } else if (data.sender && typeof data.content === "string") {
       const identity = data.sender.identity;
-      const roles = [identity?.badges, identity?.badges_v2]
-        .filter(Array.isArray).flat().map(badge => badge?.badge_type ?? badge?.type);
+      const legacyBadges = Array.isArray(identity?.badges) ? identity.badges : [];
+      const currentBadges = Array.isArray(identity?.badges_v2) ? identity.badges_v2 : [];
+      const badges = [...legacyBadges, ...currentBadges];
+      const roles = badges.map(badge => badge?.badge_type ?? badge?.type);
+      const badgeType = badge => badge?.badge_type ?? badge?.type;
+      const badgeName = badge => badgeType(badge) === "global" && badge?.name ? badge.name : badgeType(badge);
+      const legacyByType = new Map(legacyBadges.map(badge => [badgeType(badge), badge]));
+      const currentNames = new Set(currentBadges.map(badgeName));
+      const visibleBadges = [...currentBadges.filter(badge => badge?.selected !== false),
+        ...legacyBadges.filter(badge => !currentNames.has(badgeName(badge)))];
       const moderator = roles.includes("moderator");
       const original = data.metadata?.original_message;
       const reply = original || data.type === "reply" || data.thread_parent_id ? {
@@ -92,7 +103,14 @@ function createKickChat({
         identity?.color, data.content, data.created_at, null, data.id, null, {
           reply,
           highlighted: moderator || [data.sender.username, data.sender.slug].some(isHighlightedUser),
-          author: { userId: data.sender.id ?? data.sender.user_id, roles }
+          author: { userId: data.sender.id ?? data.sender.user_id, login: data.sender.slug || data.sender.username,
+            roles, isBot: roles.includes("bot"), badges: visibleBadges.map(badge => {
+              const type = badgeType(badge);
+              const count = chatEventCount(badge?.count ?? badge?.metadata?.months ?? legacyByType.get(type)?.count);
+              const tier = type === "subscriber" && count ? subscriberBadges.find(item => item.months <= count) : null;
+              return { name: badgeName(badge), version: count || badge?.metadata?.level,
+                url: badge?.image_url || badge?.image || tier?.url };
+            }) }
         });
     }
   }
@@ -125,6 +143,10 @@ function createKickChat({
         throw new Error("a resposta da Kick não contém o chat deste canal");
       }
       if (source.attempt !== attempt) return;
+      const subscriberBadges = (Array.isArray(channelInfo.subscriber_badges) ? channelInfo.subscriber_badges : [])
+        .map(badge => ({ months: chatEventCount(badge?.months), url: badge?.badge_image?.src || badge?.image }))
+        .filter(badge => badge.months && typeof badge.url === "string")
+        .sort((left, right) => right.months - left.months);
 
       source.requestController = null;
 
@@ -178,7 +200,7 @@ function createKickChat({
           return;
         }
 
-        handleKickEvent(packet, seenRewards);
+        handleKickEvent(packet, seenRewards, subscriberBadges);
       });
 
       currentSocket.addEventListener("error", () => {

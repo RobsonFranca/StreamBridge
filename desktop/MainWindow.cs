@@ -3,6 +3,8 @@ using System.Web;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using StreamBridge.Desktop.Bridge;
+using StreamBridge.Desktop.Music;
+using StreamBridge.Desktop.Overlays;
 
 namespace StreamBridge.Desktop;
 
@@ -12,11 +14,15 @@ internal sealed class MainWindow : Form
     private static readonly Uri Home = new($"https://{AssetHost}/web/index.html");
     private readonly WebView2 browser = new() { Dock = DockStyle.Fill };
     private readonly CancellationTokenSource closing = new();
+    private readonly OverlayServer overlays;
     private WebViewBridge? bridge;
+    private MusicService? music;
+    private MusicRequests? musicRequests;
     private bool signingIn;
 
-    public MainWindow()
+    public MainWindow(OverlayServer overlays)
     {
+        this.overlays = overlays;
         Text = "StreamBridge";
         ClientSize = new Size(900, 840);
         MinimumSize = new Size(360, 480);
@@ -29,6 +35,8 @@ internal sealed class MainWindow : Form
         base.OnShown(e);
         try
         {
+            await overlays.StartAsync();
+            if (IsDisposed) return;
             var profile = Path.Combine(Environment.GetFolderPath(
                 Environment.SpecialFolder.LocalApplicationData), "StreamBridge", "WebView2");
             var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: profile);
@@ -44,8 +52,22 @@ internal sealed class MainWindow : Form
             var methods = new BridgeMethodRegistry();
             var appInfo = new AppInfoHandler(methods);
             appInfo.RegisterMethods();
+            OverlayBridgeMethods.Register(methods, overlays);
+            music = new MusicService(new YouTubeMusicProvider(this, Path.GetDirectoryName(profile)!), Path.GetDirectoryName(profile)!);
+            music.Register(methods);
+            musicRequests = new MusicRequests(music, Path.GetDirectoryName(profile)!, YouTubeRequestMetadata.GetAsync);
+            musicRequests.Register(methods);
+            musicRequests.NowPlayingRequested += overlays.RevealMusic;
             var desktopBridge = new WebViewBridge(this, webView, [Home], methods, closing.Token);
             bridge = desktopBridge;
+            music.Event += (name, data) => _ = desktopBridge.PublishAsync(name, JsonSerializer.SerializeToElement(data, MusicService.Json));
+            musicRequests.Changed += () => {
+                overlays.PublishMusic(musicRequests.Overlay());
+                _ = desktopBridge.PublishAsync("music.requests.changed", JsonSerializer.SerializeToElement(new { }));
+                _ = desktopBridge.PublishAsync("music.navigationChanged", JsonSerializer.SerializeToElement(musicRequests.NavigationOverrides()));
+            };
+            music.StateChanged += _ => overlays.PublishMusic(musicRequests.Overlay());
+            overlays.PublishMusic(musicRequests.Overlay());
             webView.DOMContentLoaded += async (_, args) =>
                 await desktopBridge.PublishAsync("app.ready", appInfo.GetInfo(), args.NavigationId);
             webView.NewWindowRequested += (_, args) => args.Handled = true;
@@ -103,6 +125,8 @@ internal sealed class MainWindow : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         closing.Cancel();
+        musicRequests?.Dispose();
+        music?.Dispose();
         bridge?.Dispose();
         closing.Dispose();
         base.OnFormClosed(e);

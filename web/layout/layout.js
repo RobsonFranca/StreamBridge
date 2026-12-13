@@ -1,8 +1,7 @@
 (() => {
   function showWebSettings() {
     const settings = document.getElementById("web-command-settings");
-    mountCommandSettings(document.getElementById("web-command-controls"),
-      document.getElementById("web-command-permissions"));
+    mountCommandSettings(document.getElementById("web-command-controls"));
     settings.hidden = false;
   }
 
@@ -51,10 +50,12 @@
   }
 
   async function showDesktopLayout() {
-    await loadScript("modules.js");
-    mountCommandSettings(document.getElementById("desktop-command-controls"),
-      document.getElementById("desktop-command-permissions"), { advanced: true });
-    await Promise.all([loadScript("bridge-settings.js"), loadScript("navigation.js")]);
+    await loadScript("desktop/dialogs.js");
+    await loadScript("layout/modules.js");
+    mountCommandSettings(document.getElementById("desktop-command-controls"), { advanced: true });
+    await Promise.all([loadScript("desktop/bridge-settings.js"), loadScript("layout/navigation.js"),
+      loadScript("overlays/overlay-settings.js"), loadScript("overlays/overlay-feed.js"), loadScript("music/music.js")]);
+    await loadScript("music/music-requests.js");
     document.getElementById("app-shell").classList.add("desktop-layout");
     document.querySelector(".sidebar").hidden = false;
   }

@@ -5,7 +5,6 @@
     music: "M9 18V5l11-2v13M9 10l11-2M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm11-2a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
     layers: "m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5",
     terminal: "m4 7 5 5-5 5m8 0h8",
-    shield: "M12 22c4-2 7-5 7-10V5l-7-3-7 3v7c0 5 3 8 7 10Zm-3-10 2 2 4-4",
     link: "m10 13 4-4m-6 7-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2 8a3.5 3.5 0 0 0 5 0l4-4a3.5 3.5 0 0 0-5-5l-1 1",
     settings: "M5 5v14m7-14v14m7-14v14M3 9h4m3 6h4m3-7h4",
     previous: "M5 5v14m14-14-10 7 10 7V5Z",
@@ -86,7 +85,7 @@
       showModule("chat");
       const target = document.getElementById(button.dataset.chatTarget);
       if (target.tagName === "SUMMARY") target.parentElement.open = true;
-      (target.disabled ? document.getElementById("connect-button") : target).focus();
+      (target.disabled ? document.querySelector('[data-chat-source="twitch"] button') : target).focus();
     });
   }
 

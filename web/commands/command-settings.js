@@ -1,4 +1,6 @@
-function mountCommandSettings(controls, permissions, { advanced = false } = {}) {
+function mountCommandSettings(controls, { advanced = false } = {}) {
+  const categories = { chat: "Chat", player: "Player", requests: "Pedidos musicais" };
+  const grids = new Map();
   const roleLabels = {
     broadcaster: "Streamer",
     moderator: "Moderadores",
@@ -7,12 +9,18 @@ function mountCommandSettings(controls, permissions, { advanced = false } = {}) 
   };
   const splitList = value => value.toLowerCase().split(/[\s,;]+/).filter(Boolean);
 
-  function createCard(command, fields) {
-    const panel = document.createElement("article");
-    panel.className = "panel command-setting";
-    panel.innerHTML = `<h3><code></code></h3>${fields}<p class="hint" role="status"></p>`;
-    panel.querySelector("h3 code").textContent = "!" + command.name;
-    return panel;
+  function commandGrid(category) {
+    if (grids.has(category)) return grids.get(category);
+    const section = document.createElement("section");
+    section.className = "command-category";
+    const heading = document.createElement("h2");
+    heading.textContent = categories[category] ?? category;
+    const grid = document.createElement("div");
+    grid.className = "module-grid";
+    section.append(heading, grid);
+    controls.append(section);
+    grids.set(category, grid);
+    return grid;
   }
 
   function save(panel, command, settings) {
@@ -28,18 +36,34 @@ function mountCommandSettings(controls, permissions, { advanced = false } = {}) 
   }
 
   for (const command of commandManager.list()) {
-    const panel = createCard(command, `
+    const panel = document.createElement("article");
+    panel.className = "panel command-setting";
+    panel.innerHTML = `
+      <div class="panel-heading">
+        <h3><code data-syntax></code></h3>
+        <label class="check-field"><input type="checkbox" name="enabled"> Ativo</label>
+      </div>
       <p class="hint" data-description></p>
-      <p><code data-syntax></code></p>
-      <label class="check-field"><input type="checkbox" name="enabled"> Ativo</label>
-      ${advanced ? `<label class="module-field">Aliases
-        <input type="text" name="aliases" placeholder="ex.: fixed" autocomplete="off" spellcheck="false">
-      </label>
-      <label class="module-field">Cooldown (segundos)
-        <input type="number" name="cooldown" min="0" step="1">
-      </label>` : ""}
-    `);
+      <details>
+        <summary>${advanced ? "Configurações e permissões" : "Permissões"}</summary>
+        <div class="command-options">
+          ${advanced ? `<label class="module-field">Aliases
+            <input type="text" name="aliases" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="module-field">Cooldown (segundos)
+            <input type="number" name="cooldown" min="0" step="1">
+          </label>` : ""}
+          <fieldset class="role-list"><legend>Funções autorizadas</legend></fieldset>
+          <label class="module-field">Usuários autorizados por ID
+            <input type="text" name="users" placeholder="twitch:123, kick:456" autocomplete="off" spellcheck="false">
+          </label>
+          <p class="hint">Separe os IDs por vírgula.</p>
+        </div>
+      </details>
+      <p class="hint" role="status"></p>
+    `;
     const enabled = panel.querySelector('[name="enabled"]');
+    enabled.setAttribute("aria-label", "Ativar !" + command.name);
     panel.querySelector("[data-description]").textContent = command.description;
     panel.querySelector("[data-syntax]").textContent = command.syntax;
     enabled.checked = command.enabled;
@@ -55,16 +79,7 @@ function mountCommandSettings(controls, permissions, { advanced = false } = {}) 
       });
       cooldown.addEventListener("change", () => save(panel, command, { cooldown: cooldown.valueAsNumber }));
     }
-    controls.append(panel);
-
-    const access = createCard(command, `
-      <div class="role-list" role="group" aria-label="Funções autorizadas"></div>
-      <label class="module-field">Usuários autorizados por ID
-        <input type="text" name="users" placeholder="twitch:123, kick:456" autocomplete="off" spellcheck="false">
-      </label>
-      <p class="hint">Separe os IDs por vírgula. No chat, o ID aparece na dica do nome do usuário.</p>
-    `);
-    const group = access.querySelector(".role-list");
+    const group = panel.querySelector(".role-list");
     for (const [role, label] of Object.entries(roleLabels)) {
       const field = document.createElement("label");
       const checkbox = document.createElement("input");
@@ -75,15 +90,15 @@ function mountCommandSettings(controls, permissions, { advanced = false } = {}) 
       field.append(checkbox, " " + label);
       group.append(field);
     }
-    group.addEventListener("change", () => save(access, command, {
+    group.addEventListener("change", () => save(panel, command, {
       permissions: Array.from(group.querySelectorAll("input:checked"), input => input.value)
     }));
-    const users = access.querySelector('[name="users"]');
+    const users = panel.querySelector('[name="users"]');
     users.value = command.users.join(", ");
     users.addEventListener("change", () => {
       const values = splitList(users.value);
-      if (save(access, command, { users: values })) users.value = [...new Set(values)].join(", ");
+      if (save(panel, command, { users: values })) users.value = [...new Set(values)].join(", ");
     });
-    permissions.append(access);
+    commandGrid(command.category).append(panel);
   }
 }
