@@ -20,14 +20,16 @@ internal sealed class MainWindow : Form
     private MusicService? music;
     private MusicRequests? musicRequests;
     private readonly WebUpdater updater;
+    private readonly DesktopUpdater desktopUpdater;
     private readonly System.Windows.Forms.Timer trialTimeout = new() { Interval = 15000 };
     private bool signingIn;
     internal bool RestartRequested { get; private set; }
 
-    public MainWindow(OverlayServer overlays, WebUpdater updater)
+    public MainWindow(OverlayServer overlays, WebUpdater updater, DesktopUpdater desktopUpdater)
     {
         this.overlays = overlays;
         this.updater = updater;
+        this.desktopUpdater = desktopUpdater;
         trialTimeout.Tick += (_, _) => RecoverUpdate();
         Text = "StreamBridge";
         ClientSize = new Size(900, 840);
@@ -63,6 +65,7 @@ internal sealed class MainWindow : Form
                 RestartRequested = true;
                 BeginInvoke(Close);
             });
+            desktopUpdater.Register(methods, () => BeginInvoke(Close));
             OverlayBridgeMethods.Register(methods, overlays);
             music = new MusicService(new YouTubeMusicProvider(this, Path.GetDirectoryName(profile)!), Path.GetDirectoryName(profile)!);
             music.Register(methods);

@@ -58,12 +58,17 @@ internal static class WebUpdatePackage
         return x.Length.CompareTo(y.Length);
     }
 
-    internal static WebRelease ReadManifest(byte[] bytes, byte[] signature, string publicKey, string? tag = null)
+    internal static void VerifySignature(byte[] bytes, byte[] signature, string publicKey)
     {
         using var rsa = RSA.Create();
         rsa.ImportFromPem(publicKey);
         Require(rsa.KeySize >= 2048 && rsa.VerifyData(bytes, signature, HashAlgorithmName.SHA256,
             RSASignaturePadding.Pkcs1), "Assinatura do manifesto inválida.");
+    }
+
+    internal static WebRelease ReadManifest(byte[] bytes, byte[] signature, string publicKey, string? tag = null)
+    {
+        VerifySignature(bytes, signature, publicKey);
         using var document = JsonDocument.Parse(bytes);
         var fields = document.RootElement;
         Require(fields.EnumerateObject().Select(field => field.Name).Distinct().Count() == 12 &&

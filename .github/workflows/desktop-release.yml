@@ -1,0 +1,104 @@
+name: Desktop beta packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the signed Desktop beta from main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    environment: web-beta
+    concurrency:
+      group: streambridge-desktop-beta
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate and verify the signed packages
+        shell: pwsh
+        env:
+          SIGNING_PRIVATE_KEY: ${{ secrets.WEB_UPDATE_SIGNING_PRIVATE_KEY }}
+          SIGNING_PUBLIC_KEY: ${{ vars.WEB_UPDATE_SIGNING_PUBLIC_KEY }}
+        run: |
+          if (!$env:SIGNING_PRIVATE_KEY -or !$env:SIGNING_PUBLIC_KEY) { throw 'Official signing keys are required.' }
+          $private = Join-Path $env:RUNNER_TEMP 'streambridge-desktop-private.pem'
+          $public = Join-Path $env:RUNNER_TEMP 'streambridge-desktop-public.pem'
+          try {
+            [IO.File]::WriteAllText($private, $env:SIGNING_PRIVATE_KEY)
+            [IO.File]::WriteAllText($public, $env:SIGNING_PUBLIC_KEY)
+            Remove-Item Env:SIGNING_PRIVATE_KEY
+            dotnet tool install vpk --version 1.2.161 --tool-path (Join-Path $env:RUNNER_TEMP 'vpk')
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            ./distribution/build_desktop.ps1 -Output desktop-release -PublicKey $public -SigningKey $private -Vpk (Join-Path $env:RUNNER_TEMP 'vpk/vpk.exe')
+          } finally {
+            if (Test-Path -LiteralPath $private) { Remove-Item -LiteralPath $private }
+            if (Test-Path -LiteralPath $public) { Remove-Item -LiteralPath $public }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-desktop-beta
+          path: |
+            desktop-release/*-Setup.exe
+            desktop-release/*-full.nupkg
+            desktop-release/releases.desktop-beta.json
+            desktop-release/releases.desktop-beta.json.sig
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: windows-latest
+    environment: web-beta
+    permissions:
+      contents: write
+    concurrency:
+      group: streambridge-desktop-beta-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-desktop-beta
+          path: desktop-release
+      - name: Publish verified files from a draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_PUBLIC_KEY: ${{ vars.WEB_UPDATE_SIGNING_PUBLIC_KEY }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$env:SIGNING_PUBLIC_KEY) { throw 'Official public key is required.' }
+          $public = Join-Path $env:RUNNER_TEMP 'streambridge-desktop-public.pem'
+          [IO.File]::WriteAllText($public, $env:SIGNING_PUBLIC_KEY)
+          $package = python -B distribution/desktop_feed.py verify desktop-release --public-key $public
+          $release = Get-Content -Raw desktop-release/releases.desktop-beta.json | ConvertFrom-Json
+          $tag = "desktop-$($release.Assets[0].Version)"
+          $matches = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == `"$tag`") | .id"
+          if ($matches) { throw "Version $tag already exists; previous assets were preserved." }
+          $files = @('StreamBridgeDesktop-desktop-beta-Setup.exe', $package, 'releases.desktop-beta.json', 'releases.desktop-beta.json.sig')
+          $paths = $files | ForEach-Object { "desktop-release/$_" }
+          gh release create $tag @paths --prerelease --draft --target $env:GITHUB_SHA --title "Desktop $($release.Assets[0].Version)" --notes-file distribution/desktop-beta-notes.md
+          gh release download $tag --dir verified-release --pattern '*'
+          foreach ($file in $files) {
+            if ((Get-FileHash -LiteralPath "desktop-release/$file").Hash -ne (Get-FileHash -LiteralPath "verified-release/$file").Hash) {
+              throw "Uploaded asset verification failed: $file."
+            }
+          }
+          python -B distribution/desktop_feed.py verify verified-release --public-key $public
+          gh release edit $tag --draft=false

@@ -62,6 +62,7 @@ async function initializeWebUpdates() {
 
   const panel = document.getElementById("web-updates");
   const find = name => panel.querySelector("[data-update-" + name + "]");
+  const component = find("component");
   const status = find("status");
   const automatic = find("automatic");
   const check = find("check");
@@ -69,16 +70,22 @@ async function initializeWebUpdates() {
   const restart = find("restart");
   const restore = find("restore");
   const notes = find("notes");
-  let view;
-  let waiting = false;
+  const states = { web: {}, desktop: {} };
+  const current = () => component.value;
+  const hasDesktop = bridge.hasCapability("desktopUpdates.status");
 
   function render() {
+    const isWeb = current() === "web";
+    const { view, message, waiting } = states[current()];
     const busy = waiting || view?.busy;
+    status.textContent = message ?? view?.status ?? "";
     check.disabled = !view?.enabled || busy;
     download.disabled = !view?.canDownload || busy;
     restart.hidden = !view?.pending;
     restart.disabled = busy;
+    restore.hidden = !isWeb;
     restore.disabled = !view?.canRestore || busy;
+    find("automatic-field").hidden = !isWeb;
     automatic.disabled = !view?.enabled || busy;
     automatic.checked = view?.automatic === true;
     find("installed").textContent = view?.installed ?? "—";
@@ -87,46 +94,52 @@ async function initializeWebUpdates() {
     notes.textContent = view?.notes ?? "";
   }
 
-  async function run(method, parameters, progress) {
-    waiting = true;
-    if (progress) status.textContent = progress;
+  async function run(target, method, parameters = {}, progress = "") {
+    const state = states[target];
+    if (state.waiting) return;
+    state.waiting = true;
+    state.message = progress;
     render();
     try {
-      const next = await bridge.invoke("updates." + method, parameters, { timeoutMs: 130000 });
-      if (next) {
-        view = next;
-        status.textContent = next.status;
-      }
+      const namespace = target === "web" ? "updates" : "desktopUpdates";
+      const next = await bridge.invoke(namespace + "." + method, parameters, { timeoutMs: 620000 });
+      if (next) state.view = next;
+      state.message = undefined;
     } catch (error) {
-      status.textContent = error.message;
+      state.message = error.message;
     } finally {
-      waiting = false;
+      state.waiting = false;
       render();
     }
   }
 
   panel.hidden = false;
+  find("component-field").hidden = !hasDesktop;
+  component.onchange = render;
   render();
+
   try {
     const version = await streamBridgeVersion.load();
     const startup = await bridge.invoke("updates.confirmStartup", { version: version.version });
-    view = startup.view;
-    status.textContent = view.status;
+    states.web.view = startup.view;
     render();
-    if (startup.check) void run("check", {}, "Consultando o canal beta…");
+    if (startup.check) void run("web", "check", {}, "Consultando o canal beta…");
   } catch (error) {
-    status.textContent = error.message;
+    states.web.message = error.message;
+    render();
   }
 
-  check.onclick = () => run("check", {}, "Consultando o canal beta…");
-  download.onclick = () => run("download", {}, "Baixando e validando a atualização…");
-  automatic.onchange = () => run("automatic", { enabled: automatic.checked });
+  if (hasDesktop) void run("desktop", "status");
+  check.onclick = () => run(current(), "check", {}, "Consultando o canal beta…");
+  download.onclick = () => run(current(), "download", {}, "Baixando e validando a atualização…");
+  automatic.onchange = () => run("web", "automatic", { enabled: automatic.checked });
   restore.onclick = async () => {
     if (await appDialogs.confirm("A versão anterior será restaurada quando você reiniciar o Desktop.", { accept: "Preparar restauração" }))
-      await run("restore", {});
+      await run("web", "restore");
   };
   restart.onclick = async () => {
+    const target = current();
     if (await appDialogs.confirm("O StreamBridge será fechado e aberto novamente. Reinicie quando puder interromper o chat.", { accept: "Reiniciar" }))
-      await run("restart", {});
+      await run(target, "restart", {}, "Preparando a reinicialização…");
   };
 }

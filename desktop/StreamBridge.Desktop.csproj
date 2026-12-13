@@ -11,6 +11,7 @@
     <Compile Remove="tests/**/*.cs" />
     <EmbeddedResource Include="$(WebUpdatePublicKeyFile)" LogicalName="StreamBridge.WebUpdatePublicKey.pem"
                       Condition="'$(WebUpdatePublicKeyFile)' != ''" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Content Include="Music/youtube-music.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

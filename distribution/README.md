@@ -58,3 +58,26 @@ Para rodar somente os testes do atualizador com servidor local, execute:
 ```powershell
 dotnet run --project desktop/tests/StreamBridge.Music.Tests.csproj -- --web-updates
 ```
+
+## Instalador e atualização do Desktop
+
+O Velopack 1.2.161 gera um instalador por usuário para Windows x64, com atalhos no Desktop e no Menu Iniciar e desinstalação em **Aplicativos instalados**. Os binários ficam em `%LOCALAPPDATA%/StreamBridgeDesktop`; os dados continuam em `%LOCALAPPDATA%/StreamBridge`. O build inclui os runtimes do .NET e do ASP.NET Core. Se necessário, o instalador baixa o WebView2 Evergreen, o que requer conexão nessa primeira instalação.
+
+Na seção **Configurações → Atualizações**, escolha **Aplicativo Desktop** ou **Interface Web**. O Desktop consulta as pré-releases públicas `desktop-<versão>` do canal Velopack `desktop-beta`. Depois de **Baixar**, a atualização aguarda **Reiniciar e aplicar**. Fechar o programa ou iniciá-lo novamente, por si só, não aplica um pacote Desktop. A interface Web continua usando suas próprias pré-releases, validação de compatibilidade e recuperação.
+
+O feed `releases.desktop-beta.json` tem assinatura RSA PKCS#1 v1.5/SHA-256 com a chave de distribuição existente. Ele autentica a identidade, a versão, o tamanho e o SHA-256 do pacote completo. O cliente verifica o feed antes do download e confere novamente o pacote local antes de pedir a aplicação ao Velopack.
+
+### Gerar a beta Windows x64
+
+Use .NET 10 SDK, Python, OpenSSL e PowerShell. A versão do instalador vem de `desktop/StreamBridge.Desktop.csproj`. Aponte os parâmetros para o par oficial, mantido fora do repositório. Só o PEM público entra no executável.
+
+```powershell
+dotnet tool install --global vpk --version 1.2.161
+./distribution/build_desktop.ps1 -Output ./desktop-release -PublicKey C:/chaves/streambridge-public.pem -SigningKey C:/chaves/streambridge-private.pem
+```
+
+O workflow manual **Desktop beta packages** roda em `main`. Ele usa o ambiente `web-beta`, o secret `WEB_UPDATE_SIGNING_PRIVATE_KEY` e a variável `WEB_UPDATE_SIGNING_PUBLIC_KEY`. Com `publish` desativado, gera apenas o artefato do Actions. Com `publish` ativado, verifica os arquivos de um rascunho e publica uma pré-release exclusiva para a versão. Execuções que encontram um rascunho ou uma versão existente encerram sem sobrescrever os assets.
+
+### Authenticode e SmartScreen
+
+A assinatura RSA do feed é verificada pelo StreamBridge. Para assinar o instalador e os executáveis para o Windows, use um certificado de assinatura de código e passe os parâmetros do SignTool via `-SignParams` ao script. Builds sem Authenticode podem mostrar um aviso do SmartScreen. A assinatura de código também está sujeita à reputação do editor e às políticas do Windows. [Assinatura de código no Velopack](https://docs.velopack.io/packaging/signing)

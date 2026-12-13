@@ -107,14 +107,21 @@
       <h1 id="settings-title">Configurações</h1>
       <div class="module-grid">
         <article class="panel" id="web-updates" aria-labelledby="web-updates-title" hidden>
-          <h2 id="web-updates-title">Atualizações da interface</h2>
+          <h2 id="web-updates-title">Atualizações</h2>
+          <label class="module-field" data-update-component-field hidden>
+            Componente
+            <select data-update-component>
+              <option value="web">Interface Web</option>
+              <option value="desktop">Aplicativo Desktop</option>
+            </select>
+          </label>
           <dl class="app-info-list">
             <dt>Instalada</dt><dd data-update-installed>—</dd>
             <dt>Disponível</dt><dd data-update-available>—</dd>
           </dl>
           <p class="hint" data-update-status role="status"></p>
           <p data-update-notes hidden></p>
-          <label class="check-field">
+          <label class="check-field" data-update-automatic-field>
             <input type="checkbox" data-update-automatic> Verificar ao abrir o Desktop
           </label>
           <div class="action-row">
