@@ -6,6 +6,12 @@ using StreamBridge.Desktop.Bridge;
 using StreamBridge.Desktop.Music;
 using StreamBridge.Desktop.Overlays;
 
+if (args.FirstOrDefault() == "--diagnostics")
+{
+    DiagnosticTests.Run();
+    return;
+}
+
 if (args.FirstOrDefault() == "--web-updates")
 {
     await WebUpdateTests.RunAsync(args[1..]);

@@ -248,7 +248,10 @@
     const status = document.getElementById(platform + "-status");
     status.textContent = sources[platform].label + ": " + text;
     status.dataset.state = state;
+    window.streamBridgeDiagnostics?.chat(platform, state);
   }
+
+  for (const platform of Object.keys(sources)) window.streamBridgeDiagnostics?.chat(platform, "idle");
 
   function refreshControls() {
     expandChat.hidden = !Object.values(sources).some(source => source.status === "connected");

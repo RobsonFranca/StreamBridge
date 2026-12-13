@@ -81,3 +81,15 @@ O workflow manual **Desktop beta packages** roda em `main`. Ele usa o ambiente `
 ### Authenticode e SmartScreen
 
 A assinatura RSA do feed é verificada pelo StreamBridge. Para assinar o instalador e os executáveis para o Windows, use um certificado de assinatura de código e passe os parâmetros do SignTool via `-SignParams` ao script. Builds sem Authenticode podem mostrar um aviso do SmartScreen. A assinatura de código também está sujeita à reputação do editor e às políticas do Windows. [Assinatura de código no Velopack](https://docs.velopack.io/packaging/signing)
+
+## Diagnóstico da beta
+
+Em **Configurações → Diagnóstico**, confira as versões, o tempo de execução, a memória aproximada do processo Desktop e os estados do chat e dos overlays. **Abrir pasta de logs** abre `%LOCALAPPDATA%/StreamBridge/logs`. **Exportar diagnóstico** salva um ZIP no local escolhido, com um resumo técnico e os registros sanitizados.
+
+Os logs usam data e horário UTC, nível, módulo e código de evento. São mantidos até cinco arquivos de 5 MB, com supressão de eventos repetidos. As entradas não incluem textos de exceção, conteúdo de chat, URLs, dados de pedidos musicais ou credenciais. A exportação filtra novamente cada linha e não é enviada automaticamente.
+
+Para validar geração, rotação e sanitização sem executar as outras suítes:
+
+```powershell
+dotnet run --project desktop/tests/StreamBridge.Music.Tests.csproj -- --diagnostics
+```

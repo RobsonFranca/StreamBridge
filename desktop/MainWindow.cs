@@ -3,6 +3,7 @@ using System.Web;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using StreamBridge.Desktop.Bridge;
+using StreamBridge.Desktop.Diagnostics;
 using StreamBridge.Desktop.Music;
 using StreamBridge.Desktop.Overlays;
 using StreamBridge.Desktop.Updates;
@@ -60,6 +61,9 @@ internal sealed class MainWindow : Form
             var methods = new BridgeMethodRegistry();
             var appInfo = new AppInfoHandler(methods, () => updater.HasExternalAssets ? "updated" : "bundled");
             appInfo.RegisterMethods();
+            if (DiagnosticLog.Current is { } log)
+                new DiagnosticBridge(log, this, updater, overlays, environment.BrowserVersionString).Register(methods);
+            webView.ProcessFailed += (_, _) => DiagnosticLog.Record(DiagnosticEvent.App_WebViewFailed);
             WebUpdateBridge.Register(methods, updater, trialTimeout.Stop, () =>
             {
                 RestartRequested = true;
@@ -95,7 +99,12 @@ internal sealed class MainWindow : Form
             if (IsDisposed) return;
             webView.NavigationCompleted += (_, args) =>
             {
-                if (!args.IsSuccess) RecoverUpdate();
+                if (args.IsSuccess) DiagnosticLog.Record(DiagnosticEvent.App_Ready);
+                else
+                {
+                    DiagnosticLog.Record(DiagnosticEvent.App_WebViewFailed);
+                    RecoverUpdate();
+                }
             };
             if (updater.IsTrial) trialTimeout.Start();
             webView.Navigate(Home.AbsoluteUri);
@@ -103,6 +112,7 @@ internal sealed class MainWindow : Form
         catch (Exception error)
         {
             if (IsDisposed) return;
+            DiagnosticLog.Record(DiagnosticEvent.App_StartupFailed, error);
             var message = error is WebView2RuntimeNotFoundException
                 ? "Instale o Microsoft Edge WebView2 Runtime para abrir o StreamBridge."
                 : "Não foi possível abrir o StreamBridge. " + error.Message;

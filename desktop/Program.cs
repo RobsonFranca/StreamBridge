@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using StreamBridge.Desktop.Diagnostics;
 using StreamBridge.Desktop.Bridge;
 using StreamBridge.Desktop.Overlays;
 using StreamBridge.Desktop.Updates;
@@ -12,8 +13,39 @@ internal static class Program
     private static void Main()
     {
         VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
-        ApplicationConfiguration.Initialize();
         var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreamBridge");
+        using var diagnostics = new DiagnosticLog(profile);
+        DiagnosticLog.Current = diagnostics;
+        void OnUnhandled(object sender, UnhandledExceptionEventArgs args) =>
+            diagnostics.Write(DiagnosticEvent.App_UnhandledError, args.ExceptionObject as Exception);
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandled;
+        diagnostics.Write(DiagnosticEvent.App_Started);
+        try
+        {
+            ApplicationConfiguration.Initialize();
+            Application.ThreadException += (_, args) =>
+            {
+                diagnostics.Write(DiagnosticEvent.App_UnhandledError, args.Exception);
+                using var dialog = new ThreadExceptionDialog(args.Exception);
+                if (dialog.ShowDialog() == DialogResult.Abort) Application.Exit();
+            };
+            Run(profile);
+        }
+        catch (Exception error)
+        {
+            diagnostics.Write(DiagnosticEvent.App_UnhandledError, error);
+            throw;
+        }
+        finally
+        {
+            diagnostics.Write(DiagnosticEvent.App_Stopped);
+            AppDomain.CurrentDomain.UnhandledException -= OnUnhandled;
+            DiagnosticLog.Current = null;
+        }
+    }
+
+    private static void Run(string profile)
+    {
         using var http = new HttpClient();
         var publicKey = WebUpdateBridge.GetPublicKey();
         var desktopUpdater = new DesktopUpdater(profile, publicKey, http);

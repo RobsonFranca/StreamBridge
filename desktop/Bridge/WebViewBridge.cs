@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using StreamBridge.Desktop.Diagnostics;
 using Microsoft.Web.WebView2.Core;
 
 namespace StreamBridge.Desktop.Bridge;
@@ -41,8 +42,12 @@ internal sealed class WebViewBridge : IDisposable
 
     private async void OnMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
     {
-        if (closing.IsCancellationRequested || !IsTrustedPage(args.Source) ||
-            !IsTrustedPage(webView.Source)) return;
+        if (closing.IsCancellationRequested) return;
+        if (!IsTrustedPage(args.Source) || !IsTrustedPage(webView.Source))
+        {
+            DiagnosticLog.Record(DiagnosticEvent.Bridge_Rejected);
+            return;
+        }
 
         var documentId = navigationId;
         var response = await DispatchAsync(args.WebMessageAsJson);
@@ -54,7 +59,11 @@ internal sealed class WebViewBridge : IDisposable
 
     private async Task<string?> DispatchAsync(string json)
     {
-        if (json.Length > MaxMessageLength) return null;
+        if (json.Length > MaxMessageLength)
+        {
+            DiagnosticLog.Record(DiagnosticEvent.Bridge_Rejected);
+            return null;
+        }
 
         string? id = null;
         try
@@ -81,10 +90,12 @@ internal sealed class WebViewBridge : IDisposable
         }
         catch (BridgeException error)
         {
+            DiagnosticLog.Record(DiagnosticEvent.Bridge_RequestFailed);
             return ErrorResponse(id, error.Code, error.Message);
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            if (!closing.IsCancellationRequested) DiagnosticLog.Record(DiagnosticEvent.Bridge_RequestFailed, error);
             return closing.IsCancellationRequested || id is null ? null :
                 ErrorResponse(id, "INTERNAL_ERROR", "Não foi possível concluir a solicitação.");
         }
@@ -102,7 +113,7 @@ internal sealed class WebViewBridge : IDisposable
         }
         catch (Exception error) when (error is OperationCanceledException or InvalidOperationException or COMException)
         {
-            // The WebView or window can close while a response is being dispatched.
+            if (!closing.IsCancellationRequested) DiagnosticLog.Record(DiagnosticEvent.Bridge_SendFailed, error);
         }
     }
 

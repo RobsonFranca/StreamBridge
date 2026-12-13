@@ -110,6 +110,7 @@
       status = "connected";
       return info;
     } catch (error) {
+      window.streamBridgeDiagnostics?.handshakeFailed();
       status = ["INCOMPATIBLE_PROTOCOL", "INCOMPATIBLE_DESKTOP"].includes(error.code) ? "incompatible" : "unavailable";
       throw error;
     }
@@ -132,6 +133,9 @@
       await initialization;
       return sendRequest(method, params, timeoutMs);
     },
+    reportDiagnostic(event) {
+      if (transport) void sendRequest("diagnostics.report", { event }, defaultTimeoutMs).catch(() => {});
+    },
     on: (event, callback) => subscribe(event, callback, false),
     once: (event, callback) => subscribe(event, callback, true),
     off(event, callback) {
@@ -140,4 +144,5 @@
       }
     }
   });
+  window.streamBridgeDiagnostics?.flush();
 })();

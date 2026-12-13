@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Connections;
+using StreamBridge.Desktop.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -72,6 +73,11 @@ internal sealed class OverlayServer : IAsyncDisposable
         lock (sync)
             return new { running = server is not null, port = settings.Port,
                 url = server is null ? null : Origin(settings.Port) + "/overlays/chat", clients = clients.Count, error };
+    }
+
+    internal (bool Running, int Clients) DiagnosticStatus()
+    {
+        lock (sync) return (server is not null, clients.Count);
     }
 
     public OverlaySettings Settings()
@@ -154,8 +160,9 @@ internal sealed class OverlayServer : IAsyncDisposable
     public async Task StartAsync()
     {
         try { await ApplyAsync(Settings(), persist: false, CancellationToken.None).ConfigureAwait(false); }
-        catch (Exception)
+        catch (Exception failure)
         {
+            DiagnosticLog.Record(DiagnosticEvent.Overlays_Failed, failure);
             lock (sync) error = "Não foi possível iniciar o servidor de overlays.";
         }
     }
@@ -178,6 +185,7 @@ internal sealed class OverlayServer : IAsyncDisposable
                 catch (Exception failure) when (failure is IOException or AddressInUseException)
                 {
                     await replacement.DisposeAsync().ConfigureAwait(false);
+                    DiagnosticLog.Record(DiagnosticEvent.Overlays_PortFailed, failure);
                     var message = failure is AddressInUseException || failure.InnerException is AddressInUseException
                         ? $"A porta {requested.Port} está ocupada. Escolha outra porta."
                         : $"Não foi possível abrir a porta {requested.Port}.";
@@ -220,6 +228,7 @@ internal sealed class OverlayServer : IAsyncDisposable
                 error = null;
                 NotifyClients(null);
             }
+            if (replacement is not null) DiagnosticLog.Record(DiagnosticEvent.Overlays_Started);
             if (replacement is not null && previous is not null) await StopAsync(previous).ConfigureAwait(false);
         }
         finally { lifecycle.Release(); }
@@ -467,7 +476,11 @@ internal sealed class OverlayServer : IAsyncDisposable
             disposed = true;
             WebApplication? current;
             lock (sync) { current = server; server = null; }
-            if (current is not null) await StopAsync(current).ConfigureAwait(false);
+            if (current is not null)
+            {
+                await StopAsync(current).ConfigureAwait(false);
+                DiagnosticLog.Record(DiagnosticEvent.Overlays_Stopped);
+            }
         }
         finally { lifecycle.Release(); }
     }

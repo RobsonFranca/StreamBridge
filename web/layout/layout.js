@@ -59,10 +59,14 @@
     document.getElementById("app-shell").classList.add("desktop-layout");
     document.querySelector(".sidebar").hidden = false;
     void initializeWebUpdates();
+    void window.streamBridgeDiagnostics?.mount();
   }
 
   if (window.StreamBridge?.isDesktop) {
-    void showDesktopLayout().catch(() => showWebSettings());
+    void showDesktopLayout().catch(() => {
+      window.streamBridgeDiagnostics?.error();
+      showWebSettings();
+    });
   } else {
     initializeWebFont();
     showWebSettings();

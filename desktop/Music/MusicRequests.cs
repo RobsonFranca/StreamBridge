@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using StreamBridge.Desktop.Bridge;
+using StreamBridge.Desktop.Diagnostics;
 
 namespace StreamBridge.Desktop.Music;
 
@@ -61,7 +62,12 @@ internal sealed partial class MusicRequests : IDisposable
             var saved = JsonSerializer.Deserialize<RequestData>(File.ReadAllText(file), MusicService.Json);
             data = saved is { Settings: not null, Sessions: not null, Tracks: not null, Users: not null } ? saved : Empty();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { data = Empty(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            if (e is not (FileNotFoundException or DirectoryNotFoundException))
+                DiagnosticLog.Record(DiagnosticEvent.Queue_StorageFailed, e);
+            data = Empty();
+        }
         music.StateChanged += Observe;
         music.TrackEnded += EndTrack;
         music.RequestPlayBlocked += RequestPlayBlocked;
@@ -90,7 +96,10 @@ internal sealed partial class MusicRequests : IDisposable
             data = next;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        { throw Invalid("Não foi possível salvar os pedidos musicais."); }
+        {
+            DiagnosticLog.Record(DiagnosticEvent.Queue_StorageFailed, e);
+            throw Invalid("Não foi possível salvar os pedidos musicais.");
+        }
         finally { try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
@@ -300,6 +309,7 @@ internal sealed partial class MusicRequests : IDisposable
         }
         catch (Exception error)
         {
+            DiagnosticLog.Record(DiagnosticEvent.Queue_PlaybackFailed, error);
             opening = null;
             advanceAfterRequest = false;
             if (Current?.Requests.FirstOrDefault(x => x.Id == id)?.Status == "opening")
@@ -313,6 +323,7 @@ internal sealed partial class MusicRequests : IDisposable
         await Task.Delay(TimeSpan.FromSeconds(60));
         if (disposed || opening != id) return;
         opening = null;
+        DiagnosticLog.Record(DiagnosticEvent.Queue_PlaybackFailed);
         try { Update(Finish(Require(id), "failed", "O player não confirmou o início da faixa.")); }
         catch (BridgeException) { }
         await ReturnToMainAsync();
@@ -590,8 +601,16 @@ internal sealed partial class MusicRequests : IDisposable
         }
         Act("history.delete", DeleteSession);
         Act("sessions.delete", DeleteSession);
-        Act("sessions.start", p => Start(p.Text));
-        Act("sessions.end", _ => End());
+        Act("sessions.start", p =>
+        {
+            Start(p.Text);
+            DiagnosticLog.Record(DiagnosticEvent.Queue_SessionStarted);
+        });
+        Act("sessions.end", _ =>
+        {
+            End();
+            DiagnosticLog.Record(DiagnosticEvent.Queue_SessionEnded);
+        });
         Act("sessions.recover", p => Recover(p.Id));
         Act("requests.add", p => Add(p.Text, null));
         Act("requests.approve", p => {

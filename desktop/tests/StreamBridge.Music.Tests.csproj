@@ -8,6 +8,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../Bridge/BridgeMethodRegistry.cs" />
+    <Compile Include="../Diagnostics/DiagnosticLog.cs" />
     <Compile Include="../Updates/WebUpdatePackage.cs;../Updates/WebUpdater.cs" />
     <Compile Include="../Music/MusicModels.cs;../Music/MusicService.cs;../Music/MusicRequests.cs;../Music/YouTubeRequestMetadata.cs" />
     <Compile Include="../Overlays/*.cs" Exclude="../Overlays/OverlayBridgeMethods.cs" />

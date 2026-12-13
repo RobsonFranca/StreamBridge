@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Text.Json;
+using StreamBridge.Desktop.Diagnostics;
 
 namespace StreamBridge.Desktop.Updates;
 
@@ -71,6 +72,7 @@ internal sealed class WebUpdater : IDisposable
             if (state.Trial is not null)
             {
                 Save(state with { Trial = null, Pending = null });
+                DiagnosticLog.Record(DiagnosticEvent.WebUpdate_Recovered);
                 status = "A interface anterior foi restaurada após uma inicialização incompleta.";
             }
             var installed = VersionOf(state.Current);
@@ -79,6 +81,7 @@ internal sealed class WebUpdater : IDisposable
                 var fallback = VersionOf(state.Previous) is not null ? state.Previous : Bundled;
                 Save(state with { Current = fallback, Previous = Bundled });
                 installed = VersionOf(fallback)!;
+                DiagnosticLog.Record(DiagnosticEvent.WebUpdate_Recovered);
                 status = "A interface instalada era inválida. Uma versão segura foi restaurada.";
             }
             active = state.Current;
@@ -103,6 +106,7 @@ internal sealed class WebUpdater : IDisposable
             active = Bundled;
             InstalledVersion = BundledVersion;
             state = new();
+            DiagnosticLog.Record(DiagnosticEvent.WebUpdate_Failed, error);
             status = "Armazenamento de atualizações indisponível. Usando a interface original.";
         }
     }
@@ -111,6 +115,7 @@ internal sealed class WebUpdater : IDisposable
     {
         if (!IsTrial || version != InstalledVersion) return false;
         Save(state with { Current = active, Previous = state.Current, Trial = null });
+        DiagnosticLog.Record(DiagnosticEvent.WebUpdate_Applied);
         status = "Interface aplicada com sucesso.";
         Prune();
         return true;
@@ -126,6 +131,7 @@ internal sealed class WebUpdater : IDisposable
         try { Save(state with { Trial = null, Current = active }); }
         catch (IOException) { state = state with { Trial = null, Current = active }; }
         catch (UnauthorizedAccessException) { state = state with { Trial = null, Current = active }; }
+        DiagnosticLog.Record(DiagnosticEvent.WebUpdate_Recovered);
         status = "A interface anterior foi restaurada após falha na inicialização.";
     }
 
@@ -198,12 +204,16 @@ internal sealed class WebUpdater : IDisposable
                 { invalid = true; }
             }
 
+            DiagnosticLog.Record(invalid ? DiagnosticEvent.WebUpdate_Failed : DiagnosticEvent.WebUpdate_Checked);
             status = available is not null ? "Atualização disponível." : invalid ?
                 "Uma atualização foi rejeitada por falha de validação." : incompatible ?
                 "As versões mais recentes são incompatíveis com este Desktop." : "A interface está em dia.";
         }
         catch (Exception error) when (Invalid(error) || error is HttpRequestException or OperationCanceledException)
-        { status = "Não foi possível consultar o canal beta. Tente novamente quando estiver online."; }
+        {
+            if (!cancellation.IsCancellationRequested) DiagnosticLog.Record(DiagnosticEvent.WebUpdate_Failed, error);
+            status = "Não foi possível consultar o canal beta. Tente novamente quando estiver online.";
+        }
         finally { busy = false; }
     }
 
@@ -240,10 +250,14 @@ internal sealed class WebUpdater : IDisposable
             timeout.Token.ThrowIfCancellationRequested();
             Save(state with { Pending = id });
             committed = true;
+            DiagnosticLog.Record(DiagnosticEvent.WebUpdate_Staged);
             status = "Atualização preparada. Reinicie quando quiser aplicar.";
         }
         catch (Exception error) when (Invalid(error) || error is HttpRequestException or OperationCanceledException)
-        { status = "Não foi possível baixar ou validar a atualização."; }
+        {
+            if (!cancellation.IsCancellationRequested) DiagnosticLog.Record(DiagnosticEvent.WebUpdate_Failed, error);
+            status = "Não foi possível baixar ou validar a atualização.";
+        }
         finally
         {
             if (!committed)

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using StreamBridge.Desktop.Bridge;
+using StreamBridge.Desktop.Diagnostics;
 using Velopack;
 using Velopack.Locators;
 
@@ -60,10 +61,12 @@ internal sealed class DesktopUpdater
         try
         {
             available = await manager.CheckForUpdatesAsync();
+            DiagnosticLog.Record(DiagnosticEvent.DesktopUpdate_Checked);
             status = available is null ? "O Desktop está em dia." : "Atualização Desktop disponível.";
         }
         catch (Exception error) when (UpdateError(error))
         {
+            DiagnosticLog.Record(DiagnosticEvent.DesktopUpdate_Failed, error);
             available = null;
             status = "Não foi possível consultar ou validar as versões Desktop.";
         }
@@ -91,10 +94,14 @@ internal sealed class DesktopUpdater
             await File.WriteAllBytesAsync(tmp, JsonSerializer.SerializeToUtf8Bytes(feed), timeout.Token);
             File.Move(tmp, stateFile, overwrite: true);
             pending = asset;
+            DiagnosticLog.Record(DiagnosticEvent.DesktopUpdate_Staged);
             status = "Atualização Desktop pronta. Reinicie quando puder interromper o chat.";
         }
         catch (Exception error) when (UpdateError(error))
-        { status = "Não foi possível baixar ou validar a atualização Desktop."; }
+        {
+            if (!closing.IsCancellationRequested) DiagnosticLog.Record(DiagnosticEvent.DesktopUpdate_Failed, error);
+            status = "Não foi possível baixar ou validar a atualização Desktop.";
+        }
         finally { busy = false; }
     }
 
@@ -110,9 +117,11 @@ internal sealed class DesktopUpdater
                 throw new InvalidDataException("Versão Desktop preparada inválida.");
             await DesktopUpdateSource.VerifyLocal(PackagePath(asset), asset, cancellation);
             ApplyOnExit = asset;
+            DiagnosticLog.Record(DiagnosticEvent.DesktopUpdate_Applying);
         }
         catch (Exception error) when (UpdateError(error))
         {
+            DiagnosticLog.Record(DiagnosticEvent.DesktopUpdate_Failed, error);
             File.Delete(stateFile);
             pending = null;
             status = "O pacote Desktop preparado é inválido. Baixe novamente.";

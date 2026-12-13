@@ -8,6 +8,7 @@ web/commands/command-settings.js
 web/commands/commands.js
 web/desktop/bridge-settings.js
 web/desktop/desktop-bridge.js
+web/desktop/diagnostics.js
 web/desktop/dialogs.js
 web/index.html
 web/layout/layout.js

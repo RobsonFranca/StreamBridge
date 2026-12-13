@@ -1,5 +1,6 @@
 using System.Text.Json;
 using StreamBridge.Desktop.Bridge;
+using StreamBridge.Desktop.Diagnostics;
 
 namespace StreamBridge.Desktop.Music;
 
@@ -67,7 +68,12 @@ internal sealed class MusicService : IDisposable
                 SelectedPlaylist = loaded.SelectedPlaylist is { } list && provider.IsValidPlaylist(list) ? list : null
             };
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return new(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            if (error is not (FileNotFoundException or DirectoryNotFoundException))
+                DiagnosticLog.Record(DiagnosticEvent.Player_StorageFailed, error);
+            return new();
+        }
     }
 
     private void Save(MusicPreferences next)
@@ -82,6 +88,7 @@ internal sealed class MusicService : IDisposable
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            DiagnosticLog.Record(DiagnosticEvent.Player_StorageFailed, error);
             throw new BridgeException("MUSIC_SETTINGS_ERROR", "Não foi possível salvar as preferências de música.");
         }
         finally
@@ -103,10 +110,18 @@ internal sealed class MusicService : IDisposable
             Event?.Invoke("music.playbackChanged", state);
         if (last.OpenedPlaylist != state.OpenedPlaylist || last.PlayingPlaylist != state.PlayingPlaylist)
             PublishPlaylist();
-        if (last.Status != state.Status) Event?.Invoke("music.connectionChanged", state);
+        if (last.Status != state.Status)
+        {
+            DiagnosticLog.Record(DiagnosticEvent.Player_ConnectionChanged);
+            Event?.Invoke("music.connectionChanged", state);
+        }
     }
 
-    private void OnError(string message) => Event?.Invoke("music.error", new { message });
+    private void OnError(string message)
+    {
+        DiagnosticLog.Record(DiagnosticEvent.Player_Failed);
+        Event?.Invoke("music.error", new { message });
+    }
     private void PublishPlaylist() => Event?.Invoke("music.playlistChanged", new {
         provider.State.OpenedPlaylist, provider.State.PlayingPlaylist, preferences.SelectedPlaylist
     });

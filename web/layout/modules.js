@@ -131,6 +131,27 @@
             <button type="button" class="secondary" data-update-restore>Restaurar versão anterior</button>
           </div>
         </article>
+
+        <article class="panel" id="diagnostics-panel" aria-labelledby="diagnostics-title" hidden>
+          <h2 id="diagnostics-title">Diagnóstico</h2>
+          <dl class="app-info-list">
+            <dt>Desktop</dt><dd data-diagnostic-desktop>—</dd>
+            <dt>Interface Web</dt><dd data-diagnostic-web>—</dd>
+            <dt>Protocolo</dt><dd data-diagnostic-protocol>—</dd>
+            <dt>Windows</dt><dd data-diagnostic-windows>—</dd>
+            <dt>WebView2</dt><dd data-diagnostic-webview>—</dd>
+            <dt>Tempo em execução</dt><dd data-diagnostic-uptime>—</dd>
+            <dt>Memória do Desktop</dt><dd data-diagnostic-memory>—</dd>
+            <dt>Twitch</dt><dd data-diagnostic-twitch>—</dd>
+            <dt>Kick</dt><dd data-diagnostic-kick>—</dd>
+            <dt>Servidor de overlays</dt><dd data-diagnostic-overlays>—</dd>
+          </dl>
+          <div class="action-row">
+            <button type="button" class="secondary" data-diagnostic-logs>Abrir pasta de logs</button>
+            <button type="button" data-diagnostic-export>Exportar diagnóstico</button>
+          </div>
+          <p class="hint" data-diagnostic-feedback role="status"></p>
+        </article>
         <article class="panel" aria-labelledby="app-info-title">
           <h2 id="app-info-title">Informações do aplicativo</h2>
           <dl class="app-info-list">
