@@ -1,0 +1,10 @@
+/desktop-release/
+/test-output/
+/dist/
+__pycache__/
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12

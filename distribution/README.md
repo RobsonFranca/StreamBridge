@@ -1,6 +1,6 @@
 # Distribuição da interface Web do Desktop
 
-O GitHub Pages continua publicando o chat através de `.github/workflows/deploy.yml`. O workflow `Web beta packages` valida pull requests e gera um artefato de teste assinado com chave descartável. Esse artefato serve para inspeção, sem integrar o canal beta.
+O GitHub Pages continua publicando o chat através de `.github/workflows/deploy.yml`. O workflow `Web beta packages` valida pull requests e gera um pacote temporário com uma chave descartável no runner. O workflow descarta esse pacote ao concluir a verificação.
 
 ## Gerar e verificar localmente
 
