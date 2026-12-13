@@ -1,5 +1,15 @@
 # StreamBridge para Windows
 
+## Versionamento da beta
+
+- **Desktop**. Altere `<Version>` em `desktop/StreamBridge.Desktop.csproj`. O método `app.getInfo` lê a versão informacional do executável.
+- **Web**. Altere `version` em `web/version.json`. O mesmo arquivo declara `minimumDesktopVersion` e `protocolVersion`, e acompanha a pasta publicada no site e os arquivos locais do Desktop.
+- **Protocolo**. A versão atual é 1. Altere `ProtocolVersion` em `desktop/Bridge/AppInfoHandler.cs` e a exigência em `web/version.json` após uma mudança incompatível no contrato da ponte. Atualize as duas implementações e os testes junto com a mudança.
+
+Em **Configurações → Informações do aplicativo**, o Desktop mostra as duas versões, os protocolos e o resultado da verificação. A ponte só libera os métodos após validar os metadados e confirmar um Desktop compatível. A versão Web independente continua utilizável sem a ponte.
+
+A partir da raiz do repositório, execute `node --test desktop/tests/web-version.test.cjs` para validar o versionamento e `dotnet build desktop/StreamBridge.Desktop.csproj -c Release` para compilar o Desktop.
+
 ## YouTube Music
 
 1. Abra **Músicas → Abrir player**. A página original do YouTube Music roda em um WebView2 próprio e só é carregada quando você pede.

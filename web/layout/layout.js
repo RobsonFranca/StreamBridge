@@ -65,5 +65,10 @@
   } else {
     initializeWebFont();
     showWebSettings();
+    const version = document.getElementById("web-version-info");
+    void streamBridgeVersion.load().then(info => {
+      version.textContent = "Versão Web " + info.version;
+      version.hidden = false;
+    }, () => {});
   }
 })();

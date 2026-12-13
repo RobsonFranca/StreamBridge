@@ -110,8 +110,13 @@
           <h2 id="app-info-title">Informações do aplicativo</h2>
           <dl class="app-info-list">
             <dt>Ambiente</dt><dd id="app-environment">Web</dd>
-            <dt>Versão do aplicativo</dt><dd id="app-version">—</dd>
-            <dt>Versão do protocolo</dt><dd id="app-protocol">—</dd>
+            <dt>Versão Desktop</dt><dd id="app-version">—</dd>
+            <dt>Versão Web</dt><dd id="app-web-version">—</dd>
+            <dt>Desktop mínimo</dt><dd id="app-minimum-desktop">—</dd>
+            <dt>Protocolo do Desktop</dt><dd id="app-protocol">—</dd>
+            <dt>Protocolo exigido pela Web</dt><dd id="app-web-protocol">—</dd>
+            <dt>Origem da interface Web</dt><dd id="app-web-origin">—</dd>
+            <dt>Compatibilidade</dt><dd id="app-compatibility" role="status">Verificando…</dd>
             <dt>Comunicação</dt><dd id="app-bridge-status" role="status">Disponível no Desktop</dd>
           </dl>
           <button class="secondary" type="button" id="app-ping" hidden disabled>Testar comunicação</button>

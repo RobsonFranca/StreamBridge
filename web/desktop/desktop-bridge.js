@@ -1,6 +1,5 @@
 (() => {
   const transport = window.chrome?.webview;
-  const protocolVersion = 1;
   const defaultTimeoutMs = 5000;
   const maxMessageLength = 64 * 1024;
   const pending = new Map();
@@ -98,12 +97,20 @@
         throw bridgeError("INVALID_RESPONSE", "O aplicativo retornou informações inválidas.");
 
       info = Object.freeze({ ...result, capabilities: Object.freeze([...result.capabilities]) });
-      if (info.protocolVersion !== protocolVersion)
+      let webVersion;
+      try { webVersion = await streamBridgeVersion.load(); }
+      catch { throw bridgeError("INVALID_WEB_VERSION", "Não foi possível validar a versão da interface Web."); }
+      if (info.protocolVersion !== webVersion.protocolVersion)
         throw bridgeError("INCOMPATIBLE_PROTOCOL", "O protocolo do aplicativo é incompatível com esta interface.");
+      let versionOrder;
+      try { versionOrder = streamBridgeVersion.compare(info.version, webVersion.minimumDesktopVersion); }
+      catch { throw bridgeError("INVALID_DESKTOP_VERSION", "A versão informada pelo aplicativo é inválida."); }
+      if (versionOrder < 0)
+        throw bridgeError("INCOMPATIBLE_DESKTOP", "Esta interface requer o Desktop " + webVersion.minimumDesktopVersion + " ou mais recente.");
       status = "connected";
       return info;
     } catch (error) {
-      status = error.code === "INCOMPATIBLE_PROTOCOL" ? "incompatible" : "unavailable";
+      status = ["INCOMPATIBLE_PROTOCOL", "INCOMPATIBLE_DESKTOP"].includes(error.code) ? "incompatible" : "unavailable";
       throw error;
     }
   }

@@ -16,6 +16,7 @@ internal sealed class AppInfoHandler(BridgeMethodRegistry registry)
         name = "StreamBridge",
         version = Version,
         protocolVersion = ProtocolVersion,
+        webOrigin = "bundled",
         platform = "windows",
         capabilities = registry.Capabilities
     };
