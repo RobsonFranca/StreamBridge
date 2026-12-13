@@ -1,0 +1,66 @@
+name: Web beta packages
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the signed beta from main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node --test desktop/tests/web-version.test.cjs
+      - run: dotnet run --project desktop/tests/StreamBridge.Music.Tests.csproj -c Release
+      - run: python -B -m unittest discover -s distribution
+      - name: Build a package with a temporary test key
+        run: |
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$keys/private.pem"
+          openssl pkey -in "$keys/private.pem" -pubout -out "$keys/public.pem"
+          python distribution/web_package.py build test-output/updates --repository "$GITHUB_REPOSITORY" \
+            --private-key "$keys/private.pem" --public-key "$keys/public.pem"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-beta-test-package
+          path: test-output/updates/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: web-beta
+    permissions:
+      contents: write
+    concurrency:
+      group: streambridge-web-beta-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sign, verify and publish the beta
+        env:
+          WEB_UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.WEB_UPDATE_SIGNING_PRIVATE_KEY }}
+          WEB_UPDATE_SIGNING_PUBLIC_KEY: ${{ vars.WEB_UPDATE_SIGNING_PUBLIC_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash distribution/publish_web_beta.sh
