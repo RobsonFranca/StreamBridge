@@ -5,6 +5,7 @@ using Microsoft.Web.WebView2.WinForms;
 using StreamBridge.Desktop.Bridge;
 using StreamBridge.Desktop.Music;
 using StreamBridge.Desktop.Overlays;
+using StreamBridge.Desktop.Updates;
 
 namespace StreamBridge.Desktop;
 
@@ -18,11 +19,16 @@ internal sealed class MainWindow : Form
     private WebViewBridge? bridge;
     private MusicService? music;
     private MusicRequests? musicRequests;
+    private readonly WebUpdater updater;
+    private readonly System.Windows.Forms.Timer trialTimeout = new() { Interval = 15000 };
     private bool signingIn;
+    internal bool RestartRequested { get; private set; }
 
-    public MainWindow(OverlayServer overlays)
+    public MainWindow(OverlayServer overlays, WebUpdater updater)
     {
         this.overlays = overlays;
+        this.updater = updater;
+        trialTimeout.Tick += (_, _) => RecoverUpdate();
         Text = "StreamBridge";
         ClientSize = new Size(900, 840);
         MinimumSize = new Size(360, 480);
@@ -46,12 +52,17 @@ internal sealed class MainWindow : Form
             if (IsDisposed) return;
 
             var webView = browser.CoreWebView2;
-            webView.SetVirtualHostNameToFolderMapping(AssetHost, Path.Combine(AppContext.BaseDirectory, "assets"),
+            webView.SetVirtualHostNameToFolderMapping(AssetHost, updater.AssetsPath,
                 CoreWebView2HostResourceAccessKind.Deny);
             webView.Settings.AreHostObjectsAllowed = false;
             var methods = new BridgeMethodRegistry();
-            var appInfo = new AppInfoHandler(methods);
+            var appInfo = new AppInfoHandler(methods, () => updater.HasExternalAssets ? "updated" : "bundled");
             appInfo.RegisterMethods();
+            WebUpdateBridge.Register(methods, updater, trialTimeout.Stop, () =>
+            {
+                RestartRequested = true;
+                BeginInvoke(Close);
+            });
             OverlayBridgeMethods.Register(methods, overlays);
             music = new MusicService(new YouTubeMusicProvider(this, Path.GetDirectoryName(profile)!), Path.GetDirectoryName(profile)!);
             music.Register(methods);
@@ -74,7 +85,17 @@ internal sealed class MainWindow : Form
             webView.NavigationStarting += HandleNavigation;
             await webView.AddScriptToExecuteOnDocumentCreatedAsync(
                 $"window.streamBridgeTwitchRedirect = {JsonSerializer.Serialize(TwitchCallback.RedirectUri)};");
-            if (!IsDisposed) webView.Navigate(Home.AbsoluteUri);
+            if (IsDisposed) return;
+            // The virtual origin stays stable for localStorage and the bridge across versions.
+            if (updater.NeedsFreshAssets)
+                await webView.CallDevToolsProtocolMethodAsync("Network.setCacheDisabled", """{"cacheDisabled":true}""");
+            if (IsDisposed) return;
+            webView.NavigationCompleted += (_, args) =>
+            {
+                if (!args.IsSuccess) RecoverUpdate();
+            };
+            if (updater.IsTrial) trialTimeout.Start();
+            webView.Navigate(Home.AbsoluteUri);
         }
         catch (Exception error)
         {
@@ -85,6 +106,18 @@ internal sealed class MainWindow : Form
             MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
         }
+    }
+
+    private void RecoverUpdate()
+    {
+        if (!updater.IsTrial || IsDisposed) return;
+        trialTimeout.Stop();
+        updater.Recover();
+        var webView = browser.CoreWebView2;
+        webView.ClearVirtualHostNameToFolderMapping(AssetHost);
+        webView.SetVirtualHostNameToFolderMapping(AssetHost, updater.AssetsPath,
+            CoreWebView2HostResourceAccessKind.Deny);
+        webView.Navigate(Home.AbsoluteUri);
     }
 
     private async void HandleNavigation(object? sender, CoreWebView2NavigationStartingEventArgs args)
@@ -124,6 +157,7 @@ internal sealed class MainWindow : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        trialTimeout.Dispose();
         closing.Cancel();
         musicRequests?.Dispose();
         music?.Dispose();

@@ -6,6 +6,12 @@ using StreamBridge.Desktop.Bridge;
 using StreamBridge.Desktop.Music;
 using StreamBridge.Desktop.Overlays;
 
+if (args.FirstOrDefault() == "--web-updates")
+{
+    await WebUpdateTests.RunAsync(args[1..]);
+    return;
+}
+
 var profile = Path.Combine(Path.GetTempPath(), "streambridge-requests-test-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(profile);
 try

@@ -106,6 +106,24 @@
     <section class="module-page" id="settings-page" aria-labelledby="settings-title" hidden>
       <h1 id="settings-title">Configurações</h1>
       <div class="module-grid">
+        <article class="panel" id="web-updates" aria-labelledby="web-updates-title" hidden>
+          <h2 id="web-updates-title">Atualizações da interface</h2>
+          <dl class="app-info-list">
+            <dt>Instalada</dt><dd data-update-installed>—</dd>
+            <dt>Disponível</dt><dd data-update-available>—</dd>
+          </dl>
+          <p class="hint" data-update-status role="status"></p>
+          <p data-update-notes hidden></p>
+          <label class="check-field">
+            <input type="checkbox" data-update-automatic> Verificar ao abrir o Desktop
+          </label>
+          <div class="action-row">
+            <button type="button" class="secondary" data-update-check>Verificar atualizações</button>
+            <button type="button" data-update-download>Baixar</button>
+            <button type="button" data-update-restart hidden>Reiniciar e aplicar</button>
+            <button type="button" class="secondary" data-update-restore>Restaurar versão anterior</button>
+          </div>
+        </article>
         <article class="panel" aria-labelledby="app-info-title">
           <h2 id="app-info-title">Informações do aplicativo</h2>
           <dl class="app-info-list">

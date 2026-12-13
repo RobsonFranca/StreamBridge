@@ -58,6 +58,7 @@
     await loadScript("music/music-requests.js");
     document.getElementById("app-shell").classList.add("desktop-layout");
     document.querySelector(".sidebar").hidden = false;
+    void initializeWebUpdates();
   }
 
   if (window.StreamBridge?.isDesktop) {

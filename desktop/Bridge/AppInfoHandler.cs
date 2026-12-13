@@ -3,11 +3,11 @@ using System.Text.Json;
 
 namespace StreamBridge.Desktop.Bridge;
 
-internal sealed class AppInfoHandler(BridgeMethodRegistry registry)
+internal sealed class AppInfoHandler(BridgeMethodRegistry registry, Func<string> webOrigin)
 {
     public const int ProtocolVersion = 1;
 
-    private static readonly string Version = typeof(AppInfoHandler).Assembly
+    internal static readonly string Version = typeof(AppInfoHandler).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
         ?? typeof(AppInfoHandler).Assembly.GetName().Version!.ToString(3);
 
@@ -16,7 +16,7 @@ internal sealed class AppInfoHandler(BridgeMethodRegistry registry)
         name = "StreamBridge",
         version = Version,
         protocolVersion = ProtocolVersion,
-        webOrigin = "bundled",
+        webOrigin = webOrigin(),
         platform = "windows",
         capabilities = registry.Capabilities
     };
@@ -38,7 +38,7 @@ internal sealed class AppInfoHandler(BridgeMethodRegistry registry)
 #endif
     }
 
-    private static void RequireNoParameters(JsonElement parameters)
+    internal static void RequireNoParameters(JsonElement parameters)
     {
         if (parameters.EnumerateObject().Any())
             throw new BridgeException("INVALID_PARAMS", "Este método não aceita parâmetros.");

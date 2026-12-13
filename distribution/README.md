@@ -34,3 +34,27 @@ Crie o ambiente `web-beta` e restrinja o deploy à branch `main`. Configure nele
 A publicação exige um despacho manual em `main` com `publish` habilitado. Cada beta recebe uma pré-release `web-<versão>` com os três arquivos de `updates/`. O workflow verifica o conteúdo após o upload para o rascunho e só então publica. Quando a versão já existe, compara o manifesto autenticado e o ZIP com o candidato. Se houver divergência ou um rascunho anterior, encerra com erro e preserva os arquivos remotos. Rascunhos de tentativas interrompidas exigem revisão antes de uma nova tentativa.
 
 Para descobrir as versões, o futuro Desktop pode consultar a [lista de releases](https://docs.github.com/en/rest/releases/releases#list-releases), selecionar pré-releases com tag `web-` e verificar os manifestos antes de comparar versões. Cada versão mantém sua URL e seus arquivos. O acesso aos assets segue a visibilidade do repositório. Um canal para usuários sem autenticação exige assets publicamente acessíveis.
+
+## Atualizador no Desktop
+
+Em **Configurações → Atualizações da interface**, use **Verificar atualizações** e **Baixar**. O download valida e prepara a nova interface em segundo plano. Use **Reiniciar e aplicar** quando puder interromper o chat, ou feche e abra o aplicativo na próxima vez. **Restaurar versão anterior** também prepara uma mudança para a próxima abertura. **Verificar ao abrir o Desktop** consulta o canal beta uma vez por sessão, sem baixar ou aplicar automaticamente.
+
+O Desktop consulta as pré-releases públicas de `RobsonFranca/StreamBridge` sem autenticação. Ele escolhe a versão Web mais recente que seja mais nova que a instalada e compatível com a versão e o protocolo do Desktop. A chave pública vem do executável, e o manifesto baixado precisa ser validado antes de o aplicativo usar a URL, o hash e o tamanho do pacote.
+
+O armazenamento `%LOCALAPPDATA%/StreamBridge/web-updates` guarda os pares `web/` e `shared/`, o pacote assinado e o estado da atualização. O WebView2 mantém a origem anterior para preservar o armazenamento do navegador. Na primeira abertura com uma atualização, a interface comunica sua versão pela ponte depois de carregar o layout Desktop. Se a inicialização falhar, o aplicativo tenta a versão confirmada anterior. A interface original incluída no Desktop é a recuperação quando nenhuma versão local é válida.
+
+### Incorporar a chave oficial
+
+Use o mesmo PEM **público** configurado em `WEB_UPDATE_SIGNING_PUBLIC_KEY`. A build incorpora esse arquivo como recurso do executável. Abra o PowerShell na raiz do projeto e ajuste o caminho.
+
+```powershell
+dotnet build desktop/StreamBridge.Desktop.csproj -p:WebUpdatePublicKeyFile=C:/chaves/streambridge-public.pem
+```
+
+Uma build sem essa propriedade mantém o aplicativo utilizável e desabilita consultas e downloads de atualizações. Chaves descartáveis servem apenas para builds de teste isoladas. Use a chave oficial para todo build de distribuição.
+
+Para rodar somente os testes do atualizador com servidor local, execute:
+
+```powershell
+dotnet run --project desktop/tests/StreamBridge.Music.Tests.csproj -- --web-updates
+```

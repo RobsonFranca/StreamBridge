@@ -9,6 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="tests/**/*.cs" />
+    <EmbeddedResource Include="$(WebUpdatePublicKeyFile)" LogicalName="StreamBridge.WebUpdatePublicKey.pem"
+                      Condition="'$(WebUpdatePublicKeyFile)' != ''" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Content Include="Music/youtube-music.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -18,6 +20,15 @@
     <Content Include="../shared/**/*" Link="assets/shared/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="ValidateWebUpdatePublicKey" BeforeTargets="PrepareForBuild" Condition="'$(WebUpdatePublicKeyFile)' != ''">
+    <PropertyGroup>
+      <WebUpdateKeyText>$([System.IO.File]::ReadAllText('$(WebUpdatePublicKeyFile)').Trim())</WebUpdateKeyText>
+    </PropertyGroup>
+    <Error Condition="!$(WebUpdateKeyText.StartsWith('-----BEGIN PUBLIC KEY-----')) Or
+                       !$(WebUpdateKeyText.EndsWith('-----END PUBLIC KEY-----')) Or
+                       $(WebUpdateKeyText.Contains('PRIVATE KEY-----'))"
+           Text="WebUpdatePublicKeyFile must contain only a public key in SPKI PEM format." />
+  </Target>
   <Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>
       <Reference Remove="@(Reference->WithMetadataValue('Filename', 'Microsoft.Web.WebView2.Wpf'))" />

@@ -28,6 +28,7 @@ jobs:
           python-version: '3.12'
       - run: node --test desktop/tests/web-version.test.cjs
       - run: dotnet run --project desktop/tests/StreamBridge.Music.Tests.csproj -c Release
+      - run: dotnet run --project desktop/tests/StreamBridge.Music.Tests.csproj -c Release --no-build -- --web-updates
       - run: python -B -m unittest discover -s distribution
       - name: Build a package with a temporary test key
         run: |
