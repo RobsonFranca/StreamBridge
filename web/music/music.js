@@ -27,7 +27,7 @@
     ready: "Player conectado", sign_in: "Login do Google aberto",
     error: "Player indisponível"
   };
-  const sources = ["expanded", "compact", "hidden"];
+  const sources = ["compact", "hidden"];
   let state = { status: "not_initialized" };
   let previousStatus;
   let preferences = { panelWidth: 292, panelCollapsed: false, miniPlayer: "compact" };
@@ -115,16 +115,7 @@
         <p class="hint" data-playback></p>
         <p class="hint" data-playing></p>
       </div>
-      ${inChat ? `<div class="action-row music-mini-actions">
-        <button type="button" class="secondary" data-open-music>Músicas</button>
-        <label class="module-field music-mini-picker">
-          <select data-mode aria-label="Exibição do mini player">
-            <option value="expanded">Expandido</option>
-            <option value="compact">Compacto</option>
-            <option value="hidden">Oculto</option>
-          </select>
-        </label>
-      </div><p class="hint music-error" data-error hidden role="status"></p>` : ""}
+      ${inChat ? '<p class="hint music-error" data-error hidden role="status"></p>' : ""}
     `;
     root.append(card);
     const find = key => card.querySelector("[data-" + key + "]");
@@ -145,12 +136,7 @@
     ui.position.onchange = () => void action("seek", { positionMs: Math.round(ui.position.valueAsNumber * 1000) });
     ui.volume.onchange = () => void action("setVolume", { volume: ui.volume.valueAsNumber });
     ui.muted.onclick = () => void action("setMuted", { muted: state.isMuted !== true });
-    if (inChat) {
-      find("open-art").onclick = openMusic;
-      find("open-music").onclick = openMusic;
-      ui.mode = find("mode");
-      ui.mode.onchange = () => void savePreferences({ miniPlayer: ui.mode.value });
-    }
+    if (inChat) find("open-art").onclick = openMusic;
     icon(ui.previous, "previous", "Anterior");
     icon(ui.next, "next", "Próxima");
     icon(ui.play, "play", "Reproduzir");
@@ -263,7 +249,6 @@
     collapse.setAttribute("aria-expanded", String(!preferences.panelCollapsed));
     collapse.textContent = preferences.panelCollapsed ? "Mostrar painel" : "Recolher painel";
     mode.value = preferences.miniPlayer;
-    players[1].mode.value = preferences.miniPlayer;
     mini.dataset.mode = preferences.miniPlayer;
     mini.hidden = !requested || preferences.miniPlayer === "hidden";
     showMini.hidden = !requested || preferences.miniPlayer !== "hidden";
@@ -375,7 +360,7 @@
       return;
     }
     const [stored, initial] = await Promise.all([bridge.invoke("music.getPreferences"), bridge.invoke("music.getState")]);
-    preferences = stored;
+    preferences = { ...stored, miniPlayer: stored.miniPlayer === "hidden" ? "hidden" : "compact" };
     enabled = true;
     get("music-external").disabled = false;
     accept(initial);

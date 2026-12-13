@@ -40,6 +40,19 @@
   let musicState;
   const status = pick("[data-feedback]");
   const mini = document.querySelector(".music-mini");
+  const requestNotice = document.createElement("section");
+  requestNotice.className = "chat-music-request";
+  requestNotice.hidden = true;
+  requestNotice.setAttribute("aria-label", "Pedido de música");
+  requestNotice.innerHTML = `
+    <div class="chat-music-request-info" aria-live="polite">
+      <p class="hint" data-request-count></p>
+      <strong data-request-title></strong>
+      <p class="hint" data-request-author></p>
+    </div>
+    <div class="action-row" data-request-actions></div>`;
+  document.getElementById("chat-accessories").append(requestNotice);
+  let pendingRequest;
   const miniRequests = document.createElement("div");
   miniRequests.className = "music-request-mini";
   const counts = document.createElement("span");
@@ -54,6 +67,31 @@
     element.type = "button"; element.className = "secondary"; element.textContent = title;
     element.onclick = action;
     return element;
+  }
+  const acceptRequest = button("Aceitar", () => reviewNotice(true));
+  const rejectRequest = button("Recusar", () => reviewNotice(false));
+  acceptRequest.classList.remove("secondary");
+  requestNotice.querySelector("[data-request-actions]").append(acceptRequest, rejectRequest);
+
+  async function reviewNotice(accepted) {
+    const request = pendingRequest;
+    if (!request || acceptRequest.disabled) return;
+    acceptRequest.disabled = rejectRequest.disabled = true;
+    try { await review(request, accepted); }
+    finally { acceptRequest.disabled = rejectRequest.disabled = false; }
+  }
+
+  function renderNotice() {
+    pendingRequest = data.current?.requests.find(request => request.status === "pending");
+    requestNotice.hidden = !pendingRequest;
+    if (!pendingRequest) return;
+    const count = data.pendingApprovalCount;
+    const { requestedBy, track, trackId } = pendingRequest;
+    requestNotice.querySelector("[data-request-count]").textContent =
+      count === 1 ? "Pedido de música" : count + " pedidos aguardando aprovação";
+    requestNotice.querySelector("[data-request-title]").textContent = track?.title || trackId;
+    requestNotice.querySelector("[data-request-author]").textContent = requestedBy
+      ? requestedBy.username + " · " + (requestedBy.platform === "twitch" ? "Twitch" : "Kick") : "Pedido manual";
   }
   function feedback(value) { status.textContent = value; }
   async function run(method, input, message) {
@@ -127,24 +165,31 @@
         input.value.split(/[\s,]+/).filter(Boolean)])) }, "Configurações salvas.");
   };
 
+  async function review(request, accepted) {
+    const id = request.id;
+    if (!accepted) {
+      const reason = await appDialogs.prompt("Motivo da rejeição (opcional)", { title: "Rejeitar pedido", accept: "Recusar" });
+      if (reason !== null) await run("requests.reject", { id, text: reason });
+      return;
+    }
+    if (!data.settings.maxMinutes) { await run("requests.approve", { id }); return; }
+    const verified = await appDialogs.prompt("Duração verificada da faixa, em segundos", {
+      title: "Aprovar pedido", accept: "Aprovar", type: "number", min: 1, required: true
+    });
+    if (verified === null) return;
+    const durationSeconds = Number(verified);
+    if (!Number.isInteger(durationSeconds) || durationSeconds <= 0) {
+      window.musicCommandFeedback?.("Informe a duração em segundos inteiros.");
+      return;
+    }
+    await run("requests.approve", { id, durationSeconds });
+  }
+
   function requestActions(actions, r, approval) {
     const id = r.id;
     const add = (title, method, text) => actions.append(button(title, () => run("requests." + method, { id, text })));
     if (approval) {
-      actions.append(button("Aprovar", async () => {
-        if (!data.settings.maxMinutes) { void run("requests.approve", { id }); return; }
-        const verified = await appDialogs.prompt("Duração verificada da faixa, em segundos", {
-          title: "Aprovar pedido", accept: "Aprovar", type: "number", min: 1, required: true
-        });
-        if (verified === null) return;
-        const durationSeconds = Number(verified);
-        if (!Number.isInteger(durationSeconds) || durationSeconds <= 0) { feedback("Informe a duração em segundos inteiros."); return; }
-        void run("requests.approve", { id, durationSeconds });
-      }));
-      actions.append(button("Rejeitar", async () => {
-        const reason = await appDialogs.prompt("Motivo da rejeição (opcional)", { title: "Rejeitar pedido", accept: "Rejeitar" });
-        if (reason !== null) void run("requests.reject", { id, text: reason });
-      }));
+      actions.append(button("Aprovar", () => review(r, true)), button("Rejeitar", () => review(r, false)));
     } else {
       add("Reproduzir agora", "playNow"); add("Próxima na fila", "playNext");
       for (const [title, move] of [["Subir", "up"], ["Descer", "down"], ["Final", "last"]]) add(title, "reorder", move);
@@ -190,6 +235,7 @@
   }
   function render(reset = false) {
     if (!data) return;
+    renderNotice();
     const current = data.current;
     const list = pick("[data-items]");
     const controls = pick("[data-controls]");

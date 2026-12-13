@@ -469,7 +469,6 @@
 .music-mini button, .music-show-mini { min-height: 30px; font-size: 12px; }
 .music-mini .secondary, .music-show-mini { border-color: var(--border); background: var(--surface-panel); }
 .music-mini .secondary:hover:enabled, .music-show-mini:hover { border-color: var(--accent); }
-.music-mini-picker select { min-height: 30px; }
 
 .request-panel { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; }
 .request-panel :is(h3, p) { margin: 0; }
@@ -562,6 +561,29 @@
 .music-request-mini { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
 .music-track-info[data-requester]:not([data-requester=""])::after { content: attr(data-requester); display: block; font-size: 11px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .music-command-feedback { margin: 2px 12px; }
+.chat-music-request {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface-sidebar);
+  font-size: 13px;
+}
+.chat-music-request-info { flex: 1 1 155px; min-width: 0; }
+.chat-music-request-info :is(p, strong) {
+  display: block;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-music-request button { min-height: 30px; padding: 0 9px; font-size: 12px; }
 @media (hover: hover) {
   .music-mini[data-mode="compact"]:not(:hover, :has(:focus-visible)) .music-request-mini { display: none; }
 }
@@ -582,7 +604,7 @@
   align-items: center;
 }
 .music-mini[data-mode="compact"] :is(.music-track, div.music-extra) { display: contents; }
-.music-mini[data-mode="compact"] :is([data-album], [data-playback], [data-playing], .music-mini-actions) { display: none; }
+.music-mini[data-mode="compact"] :is([data-album], [data-playback], [data-playing]) { display: none; }
 .music-mini[data-mode="compact"] .music-artwork {
   grid-area: 1 / 1 / 5 / 2;
   width: 100%;

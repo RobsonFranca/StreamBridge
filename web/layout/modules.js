@@ -33,7 +33,7 @@
           <div id="music-controls"></div>
           <label class="module-field">Mini player no chat
             <select id="music-mini-mode">
-              <option value="expanded">Expandido</option><option value="compact">Compacto</option><option value="hidden">Oculto</option>
+              <option value="compact">Compacto</option><option value="hidden">Oculto</option>
             </select>
           </label>
         </aside>

@@ -25,6 +25,7 @@ internal sealed class YouTubeMusicProvider(Control owner, string profile) : IMus
     private int requestVersion;
     private string? requestTrack;
     private bool triedRequestPlay;
+    private bool requestStarting;
     private Task? initialization;
     private MusicBounds bounds = new();
     private bool disposed;
@@ -186,6 +187,14 @@ internal sealed class YouTubeMusicProvider(Control owner, string profile) : IMus
         if (ActivePlayer is not { IsDisposed: false } view) return;
         if (!bounds.Visible || failed)
         {
+            if (!failed && view == requestPlayer && requestStarting && State.Error is null)
+            {
+                // Keep a drawable surface behind the main UI while YouTube initializes a request.
+                view.Bounds = owner.ClientRectangle;
+                view.SendToBack();
+                view.Visible = true;
+                return;
+            }
             view.Visible = false;
             return;
         }
@@ -198,11 +207,8 @@ internal sealed class YouTubeMusicProvider(Control owner, string profile) : IMus
             return;
         }
         view.Bounds = rectangle;
-        if (!view.Visible)
-        {
-            view.BringToFront();
-            view.Visible = true;
-        }
+        view.BringToFront();
+        view.Visible = true;
     }
 
     private CoreWebView2 RequirePlayer() => !failed && ActivePlayer?.CoreWebView2 is { } core ? core :
@@ -241,6 +247,7 @@ internal sealed class YouTubeMusicProvider(Control owner, string profile) : IMus
             var tab = await CreateViewAsync();
             if (version != requestVersion || disposed) { tab.Dispose(); return; }
             requestPlayer = tab;
+            requestStarting = true;
             requestTrack = id;
             triedRequestPlay = false;
             player!.Visible = false;
@@ -263,6 +270,7 @@ internal sealed class YouTubeMusicProvider(Control owner, string profile) : IMus
         openingRequest = false;
         var tab = requestPlayer;
         requestPlayer = null;
+        requestStarting = false;
         requestTrack = null;
         tab?.Dispose();
         ApplyBounds();
@@ -363,6 +371,12 @@ internal sealed class YouTubeMusicProvider(Control owner, string profile) : IMus
                 PlaybackRate: data.Rate is > 0 and <= 16 ? data.Rate : null, UpdatedAt: DateTimeOffset.UtcNow,
                 OpenedPlaylist: Playlist(data.Opened), PlayingPlaylist: Playlist(data.Playing), Capabilities: capabilities,
                 Error: data.MediaError ? "Esta faixa está indisponível no player." : null, AdPlaying: data.AdPlaying, IsEnded: data.Ended));
+            if (requestPlayer == view && requestStarting &&
+                (State.Error is not null || State.IsPlaying == true && State.PositionMs > 0))
+            {
+                requestStarting = false;
+                ApplyBounds();
+            }
             if (requestPlayer == view && !triedRequestPlay && id is not null && id == requestTrack &&
                 data.Paused == true && capabilities.Contains("play"))
             {

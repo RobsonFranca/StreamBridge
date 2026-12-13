@@ -30,6 +30,7 @@ async Task TestIdleQueue()
     using var music = new MusicService(fake, folder);
     using var service = new MusicRequests(music, folder);
     var methods = Register(service);
+    music.Register(methods);
     await Invoke(methods, "sessions.start", new { });
     await Invoke(methods, "requests.updateSettings", new RequestSettings(Enabled: true, AutoPlay: false));
     fake.Idle();
@@ -47,9 +48,16 @@ async Task TestIdleQueue()
     for (var wait = 0; wait < 50 && fake.Opened != secondId; wait++) await Task.Delay(20);
     Check(fake.Opened == secondId, "fila continua após o pedido quando o principal está vazio");
     fake.Play(secondId);
+    await Invoke(methods, "previous");
+    Check(fake.Opened == firstId, "anterior volta ao pedido anterior com o principal vazio");
+    fake.Play(firstId);
+    fake.End(firstId);
+    for (var wait = 0; wait < 50 && fake.Opened != secondId; wait++) await Task.Delay(20);
+    Check(fake.Opened == secondId, "fila segue para o segundo pedido novamente");
+    fake.Play(secondId);
     fake.End(secondId);
-    for (var wait = 0; wait < 50 && fake.ClosedRequests < 2; wait++) await Task.Delay(20);
-    Check(fake.ClosedRequests == 2, "último pedido devolve o player vazio");
+    for (var wait = 0; wait < 50 && fake.ClosedRequests < 4; wait++) await Task.Delay(20);
+    Check(fake.ClosedRequests == 4, "último pedido devolve o player vazio");
 }
 
 async Task TestSessionCapture()

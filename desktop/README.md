@@ -4,7 +4,7 @@
 
 1. Abra **Músicas → Abrir player**. A página original do YouTube Music roda em um WebView2 próprio e só é carregada quando você pede.
 2. Pesquise e comece a ouvir pelo player original. Os controles do StreamBridge ficam disponíveis conforme o site informa as operações para a faixa atual.
-3. Em **Mini player no chat**, escolha **Expandido**, **Compacto** ou **Oculto**. O modo compacto flutua no canto inferior esquerdo. Quando oculto, **Mostrar mini player** no Chat o reexibe. A divisória permite ajustar a largura do painel lateral.
+3. Em **Mini player no chat**, escolha **Compacto** ou **Oculto**. O mini player fica abaixo das mensagens. Quando oculto, **Mostrar mini player** no Chat o reexibe. A divisória permite ajustar a largura do painel lateral.
 
 O perfil do site fica em `%LOCALAPPDATA%/StreamBridge/YouTubeMusic/`. A playlist selecionada e as preferências de layout ficam em `music-settings.v1.json`. A autenticação, quando permitida pelo Google, ocorre na própria página do serviço. Se o Google bloquear o navegador incorporado, **Entrar pelo navegador** abre o login oficial do Google no navegador padrão e volta ao YouTube Music. Cada perfil guarda a própria sessão entre aberturas, enquanto a sessão continuar válida. Coloque uma faixa para tocar no player original caso a política de reprodução exija um clique.
 

@@ -43,6 +43,7 @@ internal sealed partial class MusicRequests : IDisposable
     private bool manualStartRequired;
     private bool recoveredNeedsActivation;
     private SongRequest? previousRequest;
+    private bool requestStartedWithIdleMain;
     private string? returnedTrack;
     private bool advanceAfterRequest;
     private bool returning;
@@ -288,6 +289,7 @@ internal sealed partial class MusicRequests : IDisposable
         if (data.Tracks.Any(b => b.Key == r.TrackId) || r.RequestedBy is { } user && data.Users.Any(b => b.Key == Key(user)))
             throw Invalid("Pedido bloqueado.");
         opening = id;
+        requestStartedWithIdleMain = IsIdle(music.State);
         advanceAfterRequest = advance;
         openingAutomatically = automatically;
         try
@@ -438,6 +440,23 @@ internal sealed partial class MusicRequests : IDisposable
         if (request is not null || opening is not null)
         {
             var current = request ?? Require(opening!.Value);
+            if (operation == "previous" && requestStartedWithIdleMain)
+            {
+                if (previousRequest is { } earlier && AllowedReplay(earlier))
+                {
+                    opening = null;
+                    var queued = current with { Status = "queued", StartedAt = null, FinishedAt = null, Reason = null };
+                    var session = Update(RequireSession(), queued);
+                    Save(WithSession(data, session with {
+                        Requests = [queued, ..session.Requests.Where(item => item.Id != queued.Id)]
+                    }));
+                    await ReturnToMainAsync();
+                    await ReplayAsync(earlier);
+                }
+                else if (request is not null && music.State.Capabilities?.Contains("seek") == true)
+                    await music.SeekToStartAsync();
+                return;
+            }
             var advance = operation == "next" && advanceAfterRequest;
             opening = null;
             if (request is not null && operation == "next") { previousRequest = request; returnedTrack = null; }
@@ -447,13 +466,7 @@ internal sealed partial class MusicRequests : IDisposable
         }
         if (operation == "previous" && previousRequest is { } previous && AllowedReplay(previous))
         {
-            var session = RequireSession();
-            var replay = new SongRequest(Guid.NewGuid(), previous.TrackId, previous.RequestedBy, "queued", Now,
-                previous.Track, previous.DurationMs, ApprovedAt: Now, SessionId: session.Id, Uploader: previous.Uploader);
-            Save(WithSession(data, session with { Requests = [..session.Requests, replay],
-                History = [..session.History, Log(replay) with { Status = "replayed" }] }));
-            ForgetPrevious();
-            await Play(replay.Id);
+            await ReplayAsync(previous);
             return;
         }
         if (operation == "next" && CanInterleave && Queue.FirstOrDefault() is { } next)
@@ -464,6 +477,17 @@ internal sealed partial class MusicRequests : IDisposable
         }
         await music.PlaybackAsync(operation);
         ForgetPrevious();
+    }
+
+    private async Task ReplayAsync(SongRequest previous)
+    {
+        var session = RequireSession();
+        var replay = new SongRequest(Guid.NewGuid(), previous.TrackId, previous.RequestedBy, "queued", Now,
+            previous.Track, previous.DurationMs, ApprovedAt: Now, SessionId: session.Id, Uploader: previous.Uploader);
+        Save(WithSession(data, session with { Requests = [..session.Requests, replay],
+            History = [..session.History, Log(replay) with { Status = "replayed" }] }));
+        ForgetPrevious();
+        await Play(replay.Id);
     }
 
     private Task Skip() => NavigateAsync("next");
@@ -591,7 +615,15 @@ internal sealed partial class MusicRequests : IDisposable
         methods.Register("music.requests.playNow", async (p, _) => { await Play(Read<Input>(p).Id); return null; });
         methods.Register("music.requests.skip", async (_, _) => { await Skip(); return null; });
         methods.Register("music.requests.return", async (_, _) => {
-            if (opening is not null || Playing is not null) await NavigateAsync("previous");
+            var request = Playing ?? (opening is { } id ? Require(id) : null);
+            if (request is not null)
+            {
+                if (returning) throw Invalid("Aguarde o retorno ao player principal.");
+                if (music.State.AdPlaying) throw Invalid("Aguarde o término do anúncio.");
+                opening = null;
+                Update(Finish(request, "interrupted"));
+                await ReturnToMainAsync();
+            }
             return null;
         });
         Map("requests.updateSettings", p => {

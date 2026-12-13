@@ -35,6 +35,7 @@ internal sealed class MusicService : IDisposable
     public Task CloseRequestAsync(bool advance = false) => provider.CloseRequestAsync(advance);
     public Func<string, Task>? QueueNavigation { get; set; }
     public Task PlaybackAsync(string operation) => provider.ControlAsync(operation);
+    public Task SeekToStartAsync() => provider.ControlAsync("seek", 0);
     public async Task ChangeVolumeAsync(int volume)
     {
         if (volume is < 0 or > 100) throw Invalid("Volume deve estar entre 0 e 100.");
@@ -184,7 +185,7 @@ internal sealed class MusicService : IDisposable
     private sealed record VolumeRequest([property: System.Text.Json.Serialization.JsonRequired] int Volume);
     private sealed record MuteRequest([property: System.Text.Json.Serialization.JsonRequired] bool Muted);
 
-    private static bool ValidMini(string? mode) => mode is "expanded" or "compact" or "hidden";
+    private static bool ValidMini(string? mode) => mode is "compact" or "hidden";
     private static BridgeException Invalid(string message) => new("INVALID_PARAMS", message);
     private static T Read<T>(JsonElement parameters)
     {
