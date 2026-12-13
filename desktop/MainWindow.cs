@@ -6,6 +6,7 @@ using StreamBridge.Desktop.Bridge;
 using StreamBridge.Desktop.Diagnostics;
 using StreamBridge.Desktop.Music;
 using StreamBridge.Desktop.Overlays;
+using StreamBridge.Desktop.Rewards;
 using StreamBridge.Desktop.Updates;
 
 namespace StreamBridge.Desktop;
@@ -71,6 +72,7 @@ internal sealed class MainWindow : Form
             });
             desktopUpdater.Register(methods, () => BeginInvoke(Close));
             OverlayBridgeMethods.Register(methods, overlays);
+            new RewardsService(Path.GetDirectoryName(profile)!).Register(methods);
             music = new MusicService(new YouTubeMusicProvider(this, Path.GetDirectoryName(profile)!), Path.GetDirectoryName(profile)!);
             music.Register(methods);
             musicRequests = new MusicRequests(music, Path.GetDirectoryName(profile)!, YouTubeRequestMetadata.GetAsync);

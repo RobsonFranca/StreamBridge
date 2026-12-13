@@ -103,6 +103,27 @@
         </article>
       </div>
     </section>
+    <section class="module-page" id="rewards-page" aria-labelledby="rewards-title" hidden>
+      <div class="panel-heading">
+        <h1 id="rewards-title">Resgates</h1>
+        <button type="button" class="secondary" data-rewards-refresh>Atualizar lista</button>
+      </div>
+      <p class="hint" data-rewards-feedback role="status"></p>
+      <div class="module-grid">
+        <article class="panel" data-rewards-platform="twitch">
+          <h2>Twitch</h2>
+          <p class="hint" data-rewards-channel></p>
+          <p class="hint" data-rewards-status role="status">Abra o módulo para carregar os dados do canal.</p>
+          <ul class="rewards-list" data-rewards-list></ul>
+        </article>
+        <article class="panel" data-rewards-platform="kick">
+          <h2>Kick</h2>
+          <p class="hint" data-rewards-channel></p>
+          <p class="hint" data-rewards-status role="status">Abra o módulo para carregar os dados do canal.</p>
+          <ul class="rewards-list" data-rewards-list></ul>
+        </article>
+      </div>
+    </section>
     <section class="module-page" id="settings-page" aria-labelledby="settings-title" hidden>
       <h1 id="settings-title">Configurações</h1>
       <div class="module-grid">

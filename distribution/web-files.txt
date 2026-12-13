@@ -20,6 +20,7 @@ web/music/music.js
 web/overlays/overlay-editor.js
 web/overlays/overlay-feed.js
 web/overlays/overlay-settings.js
+web/rewards/rewards.js
 web/styles/base.css
 web/styles/workspace.css
 web/twitch/twitch-auth.js
