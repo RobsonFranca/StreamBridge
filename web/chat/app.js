@@ -504,7 +504,7 @@
     kick: { connect: connectKick, pattern: /^[a-z0-9_-]{1,25}$/ }
   };
 
-  initializeTwitchLogin({
+  if (!window.StreamBridge?.isDesktop) initializeTwitchLogin({
     captureChat() {
       return Object.fromEntries(Object.keys(sources).map((platform) => [
         platform, { input: connections[platform].input.value, channel: sources[platform].channel,

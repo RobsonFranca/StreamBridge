@@ -6,6 +6,7 @@ web/chat/app.js
 web/chat/private-notes.js
 web/commands/command-settings.js
 web/commands/commands.js
+web/desktop/auth.js
 web/desktop/bridge-settings.js
 web/desktop/desktop-bridge.js
 web/desktop/diagnostics.js

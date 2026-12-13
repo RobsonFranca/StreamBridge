@@ -101,14 +101,4 @@
     new MutationObserver(syncStatus).observe(source, { childList: true, attributes: true, attributeFilter: ["data-state"] });
   }
 
-  const loginStatus = document.getElementById("twitch-login-status");
-  const logout = document.getElementById("twitch-logout");
-  const account = document.getElementById("twitch-card-account");
-  function syncTwitchAccount() {
-    account.textContent = logout.hidden ? "Nenhuma conta autorizada para resgates." : loginStatus.textContent;
-  }
-  syncTwitchAccount();
-  const loginObserver = new MutationObserver(syncTwitchAccount);
-  loginObserver.observe(loginStatus, { childList: true });
-  loginObserver.observe(logout, { attributes: true, attributeFilter: ["hidden"] });
 })();

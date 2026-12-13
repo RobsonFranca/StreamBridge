@@ -5,7 +5,7 @@ function initializeTwitchLogin({ captureChat, restoreChat, setSession }) {
   const clientId = document.querySelector('meta[name="twitch-client-id"]').content.trim();
   const scope = "channel:read:redemptions";
   const pendingKey = "streamBridge.twitchAuthorization";
-  const redirectUri = window.streamBridgeTwitchRedirect ?? new URL(location.pathname, location.origin === "null"
+  const redirectUri = new URL(location.pathname, location.origin === "null"
     ? location.href : location.origin).href;
   let session;
   let validationTimer;

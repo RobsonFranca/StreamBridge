@@ -1,5 +1,5 @@
 using System.Text.Json;
-using System.Web;
+using StreamBridge.Desktop.Auth;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using StreamBridge.Desktop.Bridge;
@@ -24,7 +24,6 @@ internal sealed class MainWindow : Form
     private readonly WebUpdater updater;
     private readonly DesktopUpdater desktopUpdater;
     private readonly System.Windows.Forms.Timer trialTimeout = new() { Interval = 15000 };
-    private bool signingIn;
     internal bool RestartRequested { get; private set; }
 
     public MainWindow(OverlayServer overlays, WebUpdater updater, DesktopUpdater desktopUpdater)
@@ -62,6 +61,10 @@ internal sealed class MainWindow : Form
             var methods = new BridgeMethodRegistry();
             var appInfo = new AppInfoHandler(methods, () => updater.HasExternalAssets ? "updated" : "bundled");
             appInfo.RegisterMethods();
+            var authentication = new OAuthSessions(Path.GetDirectoryName(profile)!);
+            authentication.Register(methods);
+            var authLifetime = closing.Token;
+            _ = Task.Run(() => authentication.Run(authLifetime));
             if (DiagnosticLog.Current is { } log)
                 new DiagnosticBridge(log, this, updater, overlays, environment.BrowserVersionString).Register(methods);
             webView.ProcessFailed += (_, _) => DiagnosticLog.Record(DiagnosticEvent.App_WebViewFailed);
@@ -93,8 +96,6 @@ internal sealed class MainWindow : Form
                 await desktopBridge.PublishAsync("app.ready", appInfo.GetInfo(), args.NavigationId);
             webView.NewWindowRequested += (_, args) => args.Handled = true;
             webView.NavigationStarting += HandleNavigation;
-            await webView.AddScriptToExecuteOnDocumentCreatedAsync(
-                $"window.streamBridgeTwitchRedirect = {JsonSerializer.Serialize(TwitchCallback.RedirectUri)};");
             if (IsDisposed) return;
             // The virtual origin stays stable for localStorage and the bridge across versions.
             if (updater.NeedsFreshAssets)
@@ -136,39 +137,11 @@ internal sealed class MainWindow : Form
         webView.Navigate(Home.AbsoluteUri);
     }
 
-    private async void HandleNavigation(object? sender, CoreWebView2NavigationStartingEventArgs args)
+    private static void HandleNavigation(object? sender, CoreWebView2NavigationStartingEventArgs args)
     {
-        if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var target) &&
-            target.Scheme == Home.Scheme && target.Authority == Home.Authority &&
-            target.AbsolutePath == Home.AbsolutePath) return;
-
-        args.Cancel = true;
-        if (signingIn || target is null || target.Scheme != "https" ||
-            target.Authority != "id.twitch.tv" || target.AbsolutePath != "/oauth2/authorize") return;
-
-        var query = HttpUtility.ParseQueryString(target.Query);
-        var state = query["state"];
-        if (string.IsNullOrEmpty(state) || query["redirect_uri"] != TwitchCallback.RedirectUri) return;
-
-        signingIn = true;
-        string callbackQuery;
-        try
-        {
-            callbackQuery = await TwitchCallback.ReceiveAsync(target, state, closing.Token);
-        }
-        catch (Exception)
-        {
-            callbackQuery = "?error=desktop_login_failed&state=" + Uri.EscapeDataString(state);
-        }
-        finally
-        {
-            signingIn = false;
-        }
-
-        if (!IsDisposed && !closing.IsCancellationRequested)
-        {
-            browser.CoreWebView2.Navigate(Home.AbsoluteUri + callbackQuery);
-        }
+        args.Cancel = !Uri.TryCreate(args.Uri, UriKind.Absolute, out var target) ||
+            target.Scheme != Home.Scheme || target.Authority != Home.Authority ||
+            target.AbsolutePath != Home.AbsolutePath;
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)

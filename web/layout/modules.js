@@ -121,17 +121,33 @@
     <section class="module-page" id="connections-page" aria-labelledby="connections-title" hidden>
       <h1 id="connections-title">Conexões</h1>
       <div class="module-grid">
-        <article class="panel platform-card platform-twitch">
-          <h2>Twitch</h2>
+        <article class="panel platform-card platform-twitch" data-oauth="twitch">
+          <h2><img class="platform-icon" data-auth-logo alt=""> Twitch</h2>
           <p class="source-status" id="twitch-card-status" role="status"></p>
-          <p class="hint" id="twitch-card-account"></p>
-          <button class="secondary" type="button" data-chat-target="twitch-reward-settings">Gerenciar conta</button>
+          <p class="hint" data-auth-status role="status">Consultando sessão…</p>
+          <p><img data-auth-avatar width="48" height="48" referrerpolicy="no-referrer" alt="" hidden> <strong data-auth-name></strong></p>
+          <p class="hint" data-auth-channel></p>
+          <p class="hint" data-auth-scopes></p>
+          <p class="hint" data-auth-warning role="status"></p>
+          <div class="action-row">
+            <button type="button" data-auth-connect disabled>Conectar</button>
+            <button class="secondary" type="button" data-auth-disconnect hidden>Desconectar</button>
+            <button class="secondary" type="button" data-auth-cancel hidden>Cancelar</button>
+          </div>
         </article>
-        <article class="panel platform-card platform-kick">
-          <h2>Kick</h2>
+        <article class="panel platform-card platform-kick" data-oauth="kick">
+          <h2><img class="platform-icon" data-auth-logo alt=""> Kick</h2>
           <p class="source-status" id="kick-card-status" role="status"></p>
-          <p class="hint">O chat da Kick usa o nome do canal.</p>
-          <button class="secondary" type="button" data-chat-target="kick-channel">Gerenciar canal</button>
+          <p class="hint" data-auth-status role="status">Consultando sessão…</p>
+          <p><img data-auth-avatar width="48" height="48" referrerpolicy="no-referrer" alt="" hidden> <strong data-auth-name></strong></p>
+          <p class="hint" data-auth-channel></p>
+          <p class="hint" data-auth-scopes></p>
+          <p class="hint" data-auth-warning role="status"></p>
+          <div class="action-row">
+            <button type="button" data-auth-connect disabled>Conectar</button>
+            <button class="secondary" type="button" data-auth-disconnect hidden>Desconectar</button>
+            <button class="secondary" type="button" data-auth-cancel hidden>Cancelar</button>
+          </div>
         </article>
         <article class="panel platform-card platform-youtube">
           <h2>YouTube Music</h2>

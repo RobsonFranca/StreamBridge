@@ -1,0 +1,137 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+
+namespace StreamBridge.Desktop.Auth;
+
+internal sealed record OAuthAccount(string Name, string? Avatar, string? Channel, string? ChannelId, string[] Scopes);
+
+internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
+{
+    internal async Task<OAuthTokens> Exchange(string code, string verifier, CancellationToken token) =>
+        await GetTokens(new()
+        {
+            ["grant_type"] = "authorization_code", ["code"] = code,
+            ["redirect_uri"] = config.Redirect.OriginalString, ["code_verifier"] = verifier
+        }, null, token).ConfigureAwait(false);
+
+    internal async Task<OAuthTokens> Refresh(OAuthTokens previous, CancellationToken token) =>
+        await GetTokens(new()
+        {
+            ["grant_type"] = "refresh_token", ["refresh_token"] = previous.RefreshToken!
+        }, previous, token).ConfigureAwait(false);
+
+    private async Task<OAuthTokens> GetTokens(Dictionary<string, string> fields, OAuthTokens? previous, CancellationToken token)
+    {
+        fields["client_id"] = config.ClientId;
+        if (config.IsKick) fields["client_secret"] = config.ClientSecret!;
+        using var request = new HttpRequestMessage(HttpMethod.Post, config.Host + "/token");
+        request.Content = new FormUrlEncodedContent(fields);
+        using var document = await Send(request, token).ConfigureAwait(false);
+        var data = document.RootElement;
+        var access = String(data, "access_token");
+        var expiry = Field(data, "expires_in").ToString();
+        if (string.IsNullOrEmpty(access) || !int.TryParse(expiry, out var seconds) || seconds <= 0)
+            throw new OAuthFailure("O provedor não retornou uma sessão utilizável.");
+        var scopes = Scopes(Field(data, "scope"));
+        return new(config.ClientId, access, String(data, "refresh_token") ?? previous?.RefreshToken,
+            DateTimeOffset.UtcNow.AddSeconds(seconds), scopes.Length > 0 ? scopes : previous?.Scopes ?? []);
+    }
+
+    internal async Task<OAuthAccount> Validate(OAuthTokens session, CancellationToken token)
+    {
+        if (!config.IsKick)
+        {
+            using var validation = new HttpRequestMessage(HttpMethod.Get, config.Host + "/validate");
+            validation.Headers.Authorization = new AuthenticationHeaderValue("OAuth", session.AccessToken);
+            using var verified = await Send(validation, token).ConfigureAwait(false);
+            var data = verified.RootElement;
+            var login = String(data, "login");
+            var id = String(data, "user_id");
+            if (String(data, "client_id") != config.ClientId || login is null || id is null)
+                throw new OAuthFailure("A sessão não corresponde ao aplicativo Twitch configurado.");
+            using var user = await Get("https://api.twitch.tv/helix/users", session, token).ConfigureAwait(false);
+            var row = First(user.RootElement);
+            return new(String(row, "display_name") ?? login, Avatar(String(row, "profile_image_url")),
+                login, id, Scopes(Field(data, "scopes")));
+        }
+
+        using var users = await Get("https://api.kick.com/public/v1/users", session, token).ConfigureAwait(false);
+        var account = First(users.RootElement);
+        var userId = Identifier(account, "user_id");
+        if (userId is null) throw new OAuthFailure("A Kick não retornou a conta autenticada.");
+        string? channel = null;
+        if (session.Scopes.Contains("channel:read"))
+        {
+            using var channels = await Get("https://api.kick.com/public/v1/channels?broadcaster_user_id=" +
+                Uri.EscapeDataString(userId), session, token).ConfigureAwait(false);
+            var row = First(channels.RootElement);
+            if (Identifier(row, "broadcaster_user_id") == userId) channel = String(row, "slug");
+        }
+        return new(String(account, "name") ?? String(account, "username") ?? "Conta Kick",
+            Avatar(String(account, "profile_picture")), channel, channel is null ? null : userId, session.Scopes);
+    }
+
+    internal async Task<bool> Revoke(OAuthTokens session, CancellationToken token)
+    {
+        var entries = new[] { (session.RefreshToken, "refresh_token"), (session.AccessToken, "access_token") };
+        var complete = true;
+        foreach (var (value, type) in entries)
+        {
+            if (string.IsNullOrEmpty(value)) continue;
+            var url = config.Host + "/revoke";
+            using var request = new HttpRequestMessage(HttpMethod.Post, config.IsKick
+                ? url + "?token=" + Uri.EscapeDataString(value) + "&token_hint_type=" + type : url);
+            if (!config.IsKick) request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                { ["client_id"] = config.ClientId, ["token"] = value });
+            using var response = await http.SendAsync(request, token).ConfigureAwait(false);
+            complete &= response.IsSuccessStatusCode ||
+                response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized;
+        }
+        return complete;
+    }
+
+    private async Task<JsonDocument> Get(string url, OAuthTokens session, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        if (!config.IsKick) request.Headers.Add("Client-ID", config.ClientId);
+        return await Send(request, token).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument> Send(HttpRequestMessage request, CancellationToken token)
+    {
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException("O provedor rejeitou a solicitação OAuth.", null, response.StatusCode);
+        await using var content = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        var buffer = new byte[256 * 1024 + 1];
+        var length = await content.ReadAtLeastAsync(buffer, buffer.Length, false, token).ConfigureAwait(false);
+        if (length == buffer.Length) throw new OAuthFailure("Resposta OAuth acima do limite.");
+        return JsonDocument.Parse(buffer.AsMemory(0, length));
+    }
+
+    private static string? Avatar(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme == "https" &&
+        url.IsDefaultPort && url.UserInfo.Length == 0 ? url.AbsoluteUri : null;
+
+    private static JsonElement Field(JsonElement data, string key) =>
+        data.ValueKind == JsonValueKind.Object && data.TryGetProperty(key, out var value) ? value : default;
+
+    private static JsonElement First(JsonElement data) =>
+        Field(data, "data") is { ValueKind: JsonValueKind.Array } rows && rows.GetArrayLength() > 0 ? rows[0] : default;
+
+    private static string? String(JsonElement data, string key) =>
+        Field(data, key) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+
+    private static string? Identifier(JsonElement data, string key) =>
+        String(data, key) ?? (Field(data, key) is { ValueKind: JsonValueKind.Number } value ? value.GetRawText() : null);
+
+    private static string[] Scopes(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString()!.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+        JsonValueKind.Array => value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String)
+            .Select(item => item.GetString()!).ToArray(),
+        _ => []
+    };
+}

@@ -58,6 +58,7 @@
     await loadScript("music/music-requests.js");
     await loadScript("rewards/actions.js");
     await loadScript("rewards/rewards.js");
+    await loadScript("desktop/auth.js");
     document.getElementById("app-shell").classList.add("desktop-layout");
     document.querySelector(".sidebar").hidden = false;
     void initializeWebUpdates();
