@@ -8,7 +8,7 @@ namespace StreamBridge.Desktop.Auth;
 
 internal sealed class OAuthSessions
 {
-    private sealed record View(string State, string Message, OAuthAccount? Account = null);
+    private sealed record View(string State, string Message, OAuthAccount? Account = null, string[]? MissingScopes = null);
     private sealed class Slot(OAuthConfiguration? config, OAuthVault vault, HttpClient http, string label)
     {
         internal OAuthConfiguration? Config { get; } = config;
@@ -143,7 +143,8 @@ internal sealed class OAuthSessions
                 slot.Status = new("connecting", "Aguardando autorização no navegador.");
                 try
                 {
-                    var (code, verifier) = await OAuthLoopback.Authorize(config, timeout.Token, open).ConfigureAwait(false);
+                    var (code, verifier) = await OAuthLoopback.Authorize(config, timeout.Token, open,
+                        reauthorize: previous.State == "limited").ConfigureAwait(false);
                     var tokens = await slot.Provider.Exchange(code, verifier, timeout.Token).ConfigureAwait(false);
                     var account = await slot.Provider.Validate(tokens, timeout.Token).ConfigureAwait(false);
                     Store(slot, tokens);
@@ -152,7 +153,7 @@ internal sealed class OAuthSessions
                 catch (Exception error) when (IsExpected(error))
                 {
                     slot.Status = new(previous.Account is null ? "error" : previous.State, ConnectMessage(config, error, userCancel),
-                        previous.Account);
+                        previous.Account, previous.MissingScopes);
                 }
                 return slot.Status;
             }
@@ -230,9 +231,13 @@ internal sealed class OAuthSessions
     private static void Connected(Slot slot, OAuthAccount account)
     {
         slot.CheckAfter = DateTimeOffset.UtcNow.AddMinutes(45);
-        var complete = slot.Config!.Scopes.All(account.Scopes.Contains);
-        slot.Status = new(complete ? "connected" : "limited", complete ? "Conta conectada." :
-            "Conta conectada com permissões faltantes. Reconecte para revisar a autorização.", account);
+        var config = slot.Config!;
+        var missing = config.Scopes.Except(account.Scopes, StringComparer.Ordinal).ToArray();
+        var complete = missing.Length == 0;
+        var message = complete ? "Conta conectada." : config.IsKick
+            ? "Conta conectada com permissões faltantes. Reconecte para revisar a autorização."
+            : "Conta conectada com permissões faltantes. Reautorize a conta para concedê-las.";
+        slot.Status = new(complete ? "connected" : "limited", message, account, config.IsKick ? null : missing);
     }
 
     private static void Expire(Slot slot, string message)

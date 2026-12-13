@@ -14,7 +14,7 @@ internal static class OAuthLoopback
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     internal static async Task<(string Code, string Verifier)> Authorize(OAuthConfiguration config,
-        CancellationToken cancellation, Action<Uri>? open = null)
+        CancellationToken cancellation, Action<Uri>? open = null, bool reauthorize = false)
     {
         var state = Base64Url(RandomNumberGenerator.GetBytes(32));
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
@@ -67,6 +67,7 @@ internal static class OAuthLoopback
                 ["response_type"] = "code", ["scope"] = string.Join(' ', config.Scopes), ["state"] = state,
                 ["code_challenge"] = challenge, ["code_challenge_method"] = "S256"
             };
+            if (!config.IsKick && reauthorize) parameters["force_verify"] = "true";
             var uri = new Uri(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(config.Host + "/authorize", parameters));
             if (open is not null) open(uri);
             else Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();

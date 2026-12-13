@@ -3,6 +3,13 @@
   const page = document.getElementById("connections-page");
   const platforms = ["twitch", "kick"];
   const states = new Map();
+  const twitchScopeLabels = new Map([
+    ["channel:read:redemptions", "Resgates de pontos"],
+    ["channel:read:subscriptions", "Inscrições e inscrições de presente"],
+    ["moderator:read:followers", "Seguidores"],
+    ["bits:read", "Bits"],
+    ["channel:read:hype_train", "Hype Train"]
+  ]);
   let pending = null;
   let revision = 0;
   let refreshing = false;
@@ -17,7 +24,13 @@
       "Aguardando retorno do navegador…" : view?.message ?? "Consultando sessão…";
     find("name").textContent = account?.name ?? "";
     find("channel").textContent = account?.channel ? "Canal da conta: @" + account.channel : "";
-    find("scopes").textContent = account?.scopes?.length ? "Permissões: " + account.scopes.join(", ") : "";
+    const scopeLabel = scope => platform === "twitch" ? twitchScopeLabels.get(scope) ?? scope : scope;
+    const granted = account?.scopes?.map(scopeLabel) ?? [];
+    const missing = view?.missingScopes?.map(scopeLabel) ?? [];
+    find("scopes").textContent = [
+      granted.length ? (platform === "twitch" ? "Permissões concedidas: " : "Permissões: ") + granted.join(", ") : "",
+      missing.length ? "Permissões faltantes: " + missing.join(", ") : ""
+    ].filter(Boolean).join(". ");
     const image = find("avatar");
     image.hidden = !account?.avatar;
     if (account?.avatar && image.getAttribute("src") !== account.avatar) image.src = account.avatar;
@@ -30,7 +43,7 @@
     const reconnect = ["expired", "limited", "unavailable", "error"].includes(view?.state);
     find("connect").hidden = Boolean(account) && !reconnect;
     find("connect").disabled = Boolean(pending) || !view || view.state === "unconfigured";
-    find("connect").textContent = reconnect ? "Reconectar" : "Conectar";
+    find("connect").textContent = platform === "twitch" && view?.state === "limited" ? "Reautorizar" : reconnect ? "Reconectar" : "Conectar";
     find("disconnect").hidden = !account && !["limited", "unavailable"].includes(view?.state);
     find("disconnect").disabled = Boolean(pending);
     find("cancel").hidden = !waiting;

@@ -5,6 +5,15 @@ namespace StreamBridge.Desktop.Auth;
 internal sealed record OAuthConfiguration(string Platform, string ClientId, string? ClientSecret, Uri Redirect,
     string[] Scopes)
 {
+    private static readonly string[] TwitchDesktopScopes =
+    [
+        "channel:read:redemptions",
+        "channel:read:subscriptions",
+        "moderator:read:followers",
+        "bits:read",
+        "channel:read:hype_train"
+    ];
+
     internal bool IsKick => Platform == "kick";
     internal string Host => IsKick ? "https://id.kick.com/oauth" : "https://id.twitch.tv/oauth2";
 
@@ -60,6 +69,6 @@ internal sealed record OAuthConfiguration(string Platform, string ClientId, stri
             return null;
         return new(platform, client, secret, redirect, kick
             ? ["user:read", "channel:read", "channel:rewards:read", "events:subscribe"]
-            : ["channel:read:redemptions"]);
+            : TwitchDesktopScopes);
     }
 }
