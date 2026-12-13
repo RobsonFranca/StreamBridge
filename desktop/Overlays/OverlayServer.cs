@@ -40,6 +40,7 @@ internal sealed class OverlayServer : IAsyncDisposable
     private bool disposed;
     public ChatOverlayStore Projects { get; }
     public ChatOverlayStore MusicProjects { get; }
+    public RewardActions RewardAlerts { get; }
 
     public OverlayServer(string profileDirectory)
     {
@@ -49,6 +50,7 @@ internal sealed class OverlayServer : IAsyncDisposable
         settings = ReadSettings();
         Projects = new(profileDirectory);
         MusicProjects = new(profileDirectory, "music");
+        RewardAlerts = new(profileDirectory);
         try
         {
             var saved = JsonSerializer.Deserialize<MusicVisibility>(File.ReadAllText(musicSettingsFile), OverlayJson.Options);
@@ -365,6 +367,7 @@ internal sealed class OverlayServer : IAsyncDisposable
         MapProject(app, "/overlays/music/gallery/{id:guid}", false, music: true, gallery: true);
         app.MapGet("/overlays/music/{id:guid}/ws", (HttpContext context, Guid id) =>
             ConnectAsync(context, app.Lifetime.ApplicationStopping, id, music: true));
+        RewardOverlayRoutes.Map(app, RewardAlerts, directory, Origin(port));
         return app;
     }
 
@@ -474,6 +477,7 @@ internal sealed class OverlayServer : IAsyncDisposable
         {
             if (disposed) return;
             disposed = true;
+            RewardAlerts.Dispose();
             WebApplication? current;
             lock (sync) { current = server; server = null; }
             if (current is not null)

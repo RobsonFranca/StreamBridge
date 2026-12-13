@@ -702,3 +702,16 @@
 .rewards-list img { width: 40px; height: 40px; object-fit: contain; flex: none; }
 .rewards-list h3, .rewards-list p { margin: 0; }
 .rewards-list p { margin-top: 4px; }
+
+.reward-action-dialog { width: min(1040px, 94vw); max-height: 90vh; overflow: auto; }
+.reward-action-dialog form { display: block; }
+.reward-editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .75fr); gap: 16px; }
+.reward-editor-fields { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.reward-number-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; }
+.reward-preview { display: grid; min-height: 130px; border: 1px solid currentColor; border-radius: 6px; overflow: hidden; }
+.reward-action-dialog .reward-preview { min-height: 230px; }
+.reward-preview iframe { display: block; width: 100%; min-height: inherit; border: 0; background: transparent; }
+.reward-link-group { display: grid; gap: 6px; min-inline-size: 0; }
+.reward-link-group img { width: 24px; height: 24px; object-fit: contain; }
+.reward-editor-fields .code-editor { min-height: 130px; }
+@media (max-width: 720px) { .reward-editor-grid { grid-template-columns: minmax(0, 1fr); } }

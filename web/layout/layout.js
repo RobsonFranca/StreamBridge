@@ -56,6 +56,7 @@
     await Promise.all([loadScript("desktop/bridge-settings.js"), loadScript("layout/navigation.js"),
       loadScript("overlays/overlay-settings.js"), loadScript("overlays/overlay-feed.js"), loadScript("music/music.js")]);
     await loadScript("music/music-requests.js");
+    await loadScript("rewards/actions.js");
     await loadScript("rewards/rewards.js");
     document.getElementById("app-shell").classList.add("desktop-layout");
     document.querySelector(".sidebar").hidden = false;

@@ -1,4 +1,5 @@
-using System.Net.Http.Json;
+using System.Diagnostics;
+using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace StreamBridge.Desktop.Rewards;
@@ -12,20 +13,22 @@ internal static class RewardSources
 {
     private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
     internal const int MaxResponse = 1024 * 1024;
+    private const string TwitchUrl = "https://gql.twitch.tv/gql";
+    private const string TwitchClientId = "kimne78kx3ncx6brgo4mv6wki5h1ko";
 
     internal static async Task<RewardSnapshot> Fetch(string platform, string channel, CancellationToken cancellation)
     {
         var twitch = platform == "twitch";
         using var request = twitch
-            ? new HttpRequestMessage(HttpMethod.Post, "https://gql.twitch.tv/gql")
+            ? new HttpRequestMessage(HttpMethod.Post, TwitchUrl)
             : new HttpRequestMessage(HttpMethod.Get, $"https://kick.com/api/v2/channels/{Uri.EscapeDataString(channel)}/rewards?is_enabled=true");
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.UserAgent.ParseAdd("StreamBridge");
         if (twitch)
         {
             // Public client ID supplied for the persisted query. No account access token or cookies.
-            request.Headers.Add("Client-ID", "kimne78kx3ncx6brgo4mv6wki5h1ko");
-            request.Content = JsonContent.Create(new[] { new
+            request.Headers.Add("Client-ID", TwitchClientId);
+            var payload = new[] { new
             {
                 operationName = "ChannelPointsContext",
                 variables = new { channelLogin = channel, includeGoalTypes = new[] { "CREATOR", "BOOST" } },
@@ -34,7 +37,13 @@ internal static class RewardSources
                     version = 1,
                     sha256Hash = "33884dcfeab64eb44c2d61255145643cf69ea993e0c6c2ecb0fa46238586a111"
                 } }
-            } });
+            } };
+            var body = JsonSerializer.Serialize(payload);
+            var curl = Path.Combine(Environment.SystemDirectory, "curl.exe");
+            if (OperatingSystem.IsWindows() && File.Exists(curl))
+                return await FetchTwitchOnWindows(curl, body, channel, cancellation).ConfigureAwait(false);
+            request.Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(body));
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
@@ -42,12 +51,62 @@ internal static class RewardSources
             .ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+        using var json = JsonDocument.Parse(await ReadBytes(stream, timeout.Token).ConfigureAwait(false));
+        return twitch ? Twitch(json.RootElement, channel) : Kick(json.RootElement, channel);
+    }
+
+    private static async Task<RewardSnapshot> FetchTwitchOnWindows(string curl, string payload,
+        string channel, CancellationToken cancellation)
+    {
+        // The Twitch endpoint currently returns an empty GraphQL result with HttpClient on Windows.
+        // Use the same anonymous request through the Windows HTTP client that returns the public list.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        timeout.Token.ThrowIfCancellationRequested();
+        var start = new ProcessStartInfo(curl)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
+        };
+        foreach (var arg in new[] {
+            "--disable", "--silent", "--fail", "--max-time", "10", "--proto", "=https",
+            "--max-filesize", MaxResponse.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "-H", $"Client-ID: {TwitchClientId}", "-H", "Content-Type: application/json",
+            "--data-binary", payload, TwitchUrl
+        }) start.ArgumentList.Add(arg);
+
+        using var process = new Process { StartInfo = start };
+        try
+        {
+            if (!process.Start()) throw new HttpRequestException("Não foi possível iniciar a consulta da Twitch.");
+        }
+        catch (System.ComponentModel.Win32Exception error)
+        { throw new HttpRequestException("Não foi possível iniciar a consulta da Twitch.", error); }
+
+        try
+        {
+            var buffer = await ReadBytes(process.StandardOutput.BaseStream, timeout.Token).ConfigureAwait(false);
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            if (process.ExitCode != 0) throw new HttpRequestException("A consulta da Twitch falhou.");
+            using var json = JsonDocument.Parse(buffer);
+            return Twitch(json.RootElement, channel);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                try { process.Kill(); }
+                catch (InvalidOperationException) { }
+            }
+        }
+    }
+
+    private static async Task<ReadOnlyMemory<byte>> ReadBytes(Stream stream, CancellationToken cancellation)
+    {
         var buffer = new byte[MaxResponse + 1];
-        var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, timeout.Token)
+        var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, cancellation)
             .ConfigureAwait(false);
         if (length > MaxResponse) throw new InvalidDataException("Resposta de resgates acima do limite.");
-        using var json = JsonDocument.Parse(buffer.AsMemory(0, length));
-        return twitch ? Twitch(json.RootElement, channel) : Kick(json.RootElement, channel);
+        return buffer.AsMemory(0, length);
     }
 
     internal static RewardSnapshot Twitch(JsonElement root, string channel)

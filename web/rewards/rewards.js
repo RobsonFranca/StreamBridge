@@ -4,6 +4,11 @@
   const button = page.querySelector("[data-rewards-refresh]");
   const platforms = ["twitch", "kick"];
   const states = new Map();
+  let actions = [];
+  const updateActions = next => {
+    actions = next;
+    for (const [platform, state] of states) render(platform, state);
+  };
   const amounts = new Intl.NumberFormat("pt-BR");
   const timestamps = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
   const availability = {
@@ -15,7 +20,7 @@
     return document.getElementById(platform + "-channel").value.trim().replace(/^#/, "").toLowerCase();
   }
 
-  function rewardCard(reward) {
+  function rewardCard(reward, snapshot) {
     const item = document.createElement("li");
     if (/^#[a-f0-9]{6}$/i.test(reward.color ?? "")) item.style.setProperty("--reward-color", reward.color);
     if (reward.image) {
@@ -47,6 +52,12 @@
     const cost = reward.cost == null ? "Custo não informado" : amounts.format(reward.cost) + " pontos";
     meta.textContent = cost + " · " + (availability[reward.availability] ?? availability.unknown);
     content.append(meta);
+    if (bridge.hasCapability("rewards.actions")) {
+      const controls = document.createElement("div");
+      controls.className = "action-row";
+      window.rewardActions.catalogLink(controls, snapshot, reward, actions, updateActions);
+      content.append(controls);
+    }
     item.append(content);
     return item;
   }
@@ -59,6 +70,7 @@
       state.channel ? "@" + state.channel : "";
     const status = panel.querySelector("[data-rewards-status]");
     const list = panel.querySelector("[data-rewards-list]");
+    const visible = (state.snapshot?.rewards ?? []).filter(reward => reward.availability !== "disabled" && reward.availability !== "paused");
     status.classList.toggle("editor-error", Boolean(state.error));
     const messages = [];
     if (!state.channel) messages.push("Configure um canal na tela Chat.");
@@ -68,10 +80,10 @@
       const date = new Date(state.snapshot.updatedAt);
       messages.push("Dados do cache" + (Number.isNaN(date.valueOf()) ? "." : " · " + timestamps.format(date) + "."));
     }
-    if (state.snapshot && !state.snapshot.rewards.length) messages.push("Nenhuma recompensa retornada.");
+    if (state.snapshot && !visible.length) messages.push("Nenhuma recompensa para exibir.");
     if (state.channel && !state.busy && !state.error && !state.snapshot) messages.push("Clique em Atualizar lista para consultar.");
     status.textContent = messages.join(" ");
-    list.replaceChildren(...(state.snapshot?.rewards ?? []).map(rewardCard));
+    list.replaceChildren(...visible.map(reward => rewardCard(reward, state.snapshot)));
   }
 
   async function query(platform, refresh) {
@@ -110,6 +122,7 @@
     }
     document.querySelector('[data-module="rewards"]').addEventListener("click", () => {
       for (const platform of platforms) void query(platform, false);
+      if (bridge.hasCapability("rewards.actions")) void window.rewardActions.list().then(updateActions, () => {});
     });
     button.addEventListener("click", async () => {
       button.disabled = true;

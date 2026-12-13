@@ -263,9 +263,15 @@
       const selected = tab.dataset.overlayCategory === type;
       tab.setAttribute("aria-selected", String(selected));
       tab.tabIndex = selected ? 0 : -1;
-      if (selected) config.setAttribute("aria-labelledby", tab.id);
+      if (selected && type !== "rewards") config.setAttribute("aria-labelledby", tab.id);
     }
-    config.hidden = false;
+    const rewardPanel = get("overlay-reward-config");
+    rewardPanel.hidden = type !== "rewards";
+    config.hidden = !rewardPanel.hidden;
+    if (type === "rewards") {
+      window.rewardActions.mount(rewardPanel);
+      return;
+    }
     heading.textContent = type === "chat" ? "Chat" : "Player";
     feedback.textContent = "";
     get("overlay-global-status").textContent = "";
@@ -327,7 +333,8 @@
       }
       state = await bridge.invoke("overlay.server.state");
       for (const tab of tabs)
-        tab.disabled = tab.dataset.overlayCategory === "music" && !bridge.hasCapability("overlay.music.list");
+        tab.disabled = tab.dataset.overlayCategory === "music" && !bridge.hasCapability("overlay.music.list") ||
+          tab.dataset.overlayCategory === "rewards" && !bridge.hasCapability("rewards.actions");
       await selectCategory("chat");
       showState(state);
       new MutationObserver(refresh).observe(page, { attributes: true, attributeFilter: ["hidden"] });

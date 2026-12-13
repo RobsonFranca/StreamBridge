@@ -45,6 +45,7 @@
       <span class="pill" id="overlay-server-status" role="status">Consultando servidor...</span>
       <div class="overlay-category-tabs" role="tablist" aria-label="Categoria de overlay">
         <button class="secondary" type="button" role="tab" id="overlay-tab-chat" data-overlay-category="chat" aria-selected="true" aria-controls="overlay-category-config" disabled>Chat</button>
+        <button class="secondary" type="button" role="tab" id="overlay-tab-rewards" data-overlay-category="rewards" aria-selected="false" aria-controls="overlay-reward-config" tabindex="-1" disabled>Resgates</button>
         <button class="secondary" type="button" role="tab" id="overlay-tab-music" data-overlay-category="music" aria-selected="false" aria-controls="overlay-category-config" tabindex="-1" disabled>Player</button>
       </div>
       <div class="overlay-category-config" id="overlay-category-config" role="tabpanel" aria-labelledby="overlay-tab-chat" hidden>
@@ -75,6 +76,42 @@
           </fieldset>
         </form>
       </details>
+      </div>
+<div class="overlay-category-config" id="overlay-reward-config" role="tabpanel" aria-labelledby="overlay-tab-rewards" hidden>
+        <article class="panel">
+          <h2>Alertas de resgates</h2>
+          <label class="module-field">URL compartilhada<input type="url" data-reward-url readonly></label>
+          <p class="hint" data-reward-clients></p>
+          <div class="action-row">
+            <button type="button" class="secondary" data-reward-copy>Copiar URL</button>
+            <button type="button" class="secondary" data-reward-open>Abrir no navegador</button>
+            <button type="button" data-reward-create>Nova ação</button>
+            <button type="button" class="secondary" data-reward-import>Importar ZIP</button>
+          </div>
+          <p role="status" class="hint" data-reward-feedback></p>
+          <div class="overlay-project-grid" data-reward-cards></div>
+        </article>
+        <details class="panel">
+          <summary>Configurações globais e fila</summary>
+          <form data-reward-globals>
+            <div class="reward-number-grid">
+              <label class="module-field">Largura<input name="width" type="number" min="320" max="7680" required></label>
+              <label class="module-field">Altura<input name="height" type="number" min="180" max="4320" required></label>
+              <label class="module-field">Volume geral (%)<input name="volume" type="number" min="0" max="100" required></label>
+              <label class="module-field">Intervalo (ms)<input name="intervalMs" type="number" min="0" max="60000" required></label>
+            </div>
+            <label class="check-field"><input type="checkbox" name="concurrent"> Executar ações simultaneamente</label>
+            <button class="secondary" type="submit">Salvar configurações</button>
+          </form>
+          <p class="hint" data-reward-queue role="status"></p>
+          <div class="action-row">
+            <button type="button" class="secondary" data-queue="pause">Pausar fila</button>
+            <button type="button" class="secondary" data-queue="resume">Retomar fila</button>
+            <button type="button" class="secondary" data-queue="skip">Pular atual</button>
+            <button type="button" class="secondary" data-queue="stop">Interromper execução</button>
+            <button type="button" class="secondary" data-queue="clear">Limpar pendentes</button>
+          </div>
+        </details>
       </div>
     </section>
     <section class="module-page" id="commands-page" aria-labelledby="commands-title" hidden>

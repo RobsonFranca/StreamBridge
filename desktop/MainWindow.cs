@@ -72,6 +72,7 @@ internal sealed class MainWindow : Form
             });
             desktopUpdater.Register(methods, () => BeginInvoke(Close));
             OverlayBridgeMethods.Register(methods, overlays);
+            RewardActionBridge.Register(methods, overlays);
             new RewardsService(Path.GetDirectoryName(profile)!).Register(methods);
             music = new MusicService(new YouTubeMusicProvider(this, Path.GetDirectoryName(profile)!), Path.GetDirectoryName(profile)!);
             music.Register(methods);
