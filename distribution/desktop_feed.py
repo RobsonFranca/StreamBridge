@@ -1,9 +1,10 @@
 import argparse
 import hashlib
 import json
+import zipfile
 from pathlib import Path
 
-from web_package import openssl, require, validate_metadata
+from web_package import check_public_files, openssl, require, validate_metadata
 
 
 FEED = "releases.desktop-beta.json"
@@ -26,6 +27,8 @@ def verify_files(directory, package_id):
             digest.update(block)
     require(digest.hexdigest() == asset["SHA256"].lower() and package.stat().st_size == asset["Size"],
             "Desktop package integrity failed")
+    with zipfile.ZipFile(package) as archive:
+        check_public_files(archive)
     return feed_path, package
 
 

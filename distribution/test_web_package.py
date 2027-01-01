@@ -31,6 +31,16 @@ class WebPackageTests(unittest.TestCase):
         self.addCleanup(stage.cleanup)
         return shutil.copytree(self.updates, Path(stage.name) / "updates")
 
+    def test_reject_private_configuration(self):
+        for name, data in (("assets/.env", b""), ("lib/%2EENV.local", b""),
+                           ("app.js", b"client_secret"), ("app.dll", "ClientSecret".encode("utf-16le")),
+                           ("lib/app/Microsoft.AspNetCore.Authentication.OAuth.dll", b"ClientSecret=test")):
+            with self.subTest(name=name), tempfile.TemporaryFile() as file:
+                with zipfile.ZipFile(file, "w") as archive:
+                    archive.writestr(name, data)
+                with zipfile.ZipFile(file) as archive, self.assertRaises(ValueError):
+                    package.check_public_files(archive)
+
     def test_inventory_relative_paths_and_metadata(self):
         self.assertEqual(package.verify(self.updates, self.public, exact_files=True), self.manifest)
         with zipfile.ZipFile(self.updates / self.name) as archive:

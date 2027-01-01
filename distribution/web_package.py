@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 import zipfile
 
 
@@ -28,6 +28,27 @@ FIELDS = METADATA | {
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def check_public_files(archive):
+    """Reject environment files and OAuth secret markers in text and .NET strings."""
+    for entry in archive.infolist():
+        name = unquote(entry.filename).replace("\\", "/").lower()
+        require(not any(part.startswith(".env") for part in name.split("/")),
+                "Environment file in release package")
+        with archive.open(entry) as stream:
+            tail = b""
+            while chunk := stream.read(1024 * 1024):
+                data = tail + chunk.replace(b"\x00", b"").lower()
+                if name == "lib/app/microsoft.aspnetcore.authentication.oauth.dll":
+                    # The framework defines OAuthOptions.ClientSecret and the wire field name.
+                    require(not re.search(rb"""client[_-]?secret["'\s]*[:=]""", data),
+                            "OAuth secret assignment in runtime")
+                else:
+                    require(not any(marker in data for marker in
+                                    (b"client_secret", b"clientsecret", b"client-secret")),
+                            "OAuth secret marker in release package")
+                tail = data[-64:]
 
 
 def version_parts(value):
@@ -120,6 +141,7 @@ def verify(directory, public_key, exact_files=False):
         if exact_files:
             require(tuple(names) == FILES, "ZIP contents differ from the package inventory")
         require(archive.testzip() is None, "Invalid ZIP CRC")
+        check_public_files(archive)
         require(read_metadata(archive.read("web/version.json")) ==
                 {key: manifest[key] for key in METADATA}, "ZIP metadata mismatch")
     return manifest
