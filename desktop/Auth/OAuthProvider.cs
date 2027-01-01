@@ -54,9 +54,11 @@ internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
             if (config.IsKick) throw new WorkerFailure(HttpStatusCode.BadGateway);
             throw new OAuthFailure("O provedor não retornou uma sessão utilizável.");
         }
-        var scopes = Scopes(Field(data, "scope"));
+        var scope = Field(data, "scope");
+        var scopes = scope.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
+            ? previous?.Scopes ?? [] : Scopes(scope);
         return new(config.ClientId, access, string.IsNullOrWhiteSpace(refresh) ? previous?.RefreshToken : refresh,
-            DateTimeOffset.UtcNow.AddSeconds(seconds), scopes.Length > 0 ? scopes : previous?.Scopes ?? []);
+            DateTimeOffset.UtcNow.AddSeconds(seconds), scopes);
     }
 
     internal async Task<OAuthAccount> Validate(OAuthTokens session, CancellationToken token)
@@ -138,12 +140,17 @@ internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
 
     private async Task<JsonDocument> Send(HttpRequestMessage request, CancellationToken token, bool worker = false)
     {
+        // ResponseHeadersRead otherwise leaves the body outside HttpClient.Timeout.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        token = deadline.Token;
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode && worker)
         {
             var retry = response.Headers.RetryAfter;
             var now = DateTimeOffset.UtcNow;
-            var until = retry?.Date ?? now.Add(retry?.Delta ?? TimeSpan.Zero);
+            var delta = retry?.Delta ?? TimeSpan.Zero;
+            var until = retry?.Date ?? (delta > DateTimeOffset.MaxValue - now ? DateTimeOffset.MaxValue : now.Add(delta));
             if (response.StatusCode == HttpStatusCode.TooManyRequests && until <= now)
                 until = now.AddMinutes(1);
             throw new WorkerFailure(response.StatusCode, until > now ? until : null);

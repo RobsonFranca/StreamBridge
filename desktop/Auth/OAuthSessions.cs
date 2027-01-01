@@ -16,6 +16,7 @@ internal sealed class OAuthSessions
         internal OAuthVault Vault { get; } = vault;
         internal SemaphoreSlim Gate { get; } = new(1, 1);
         internal OAuthTokens? Tokens;
+        internal bool PendingWrite;
         internal View Status = config is null ? new("unconfigured", $"Configure o OAuth de {label} para conectar.")
             : new("disconnected", "Conta desconectada.");
         internal DateTimeOffset CheckAfter;
@@ -177,6 +178,7 @@ internal sealed class OAuthSessions
                         reauthorize: previous.State == "limited").ConfigureAwait(false);
                     var tokens = await slot.Provider.Exchange(code, verifier, timeout.Token).ConfigureAwait(false);
                     var account = await slot.Provider.Validate(tokens, timeout.Token).ConfigureAwait(false);
+                    timeout.Token.ThrowIfCancellationRequested();
                     Store(slot, tokens);
                     Connected(slot, account);
                 }
@@ -207,6 +209,7 @@ internal sealed class OAuthSessions
             { throw new BridgeException("AUTH_LOCAL_DELETE", "Não foi possível remover a sessão local."); }
             var tokens = slot.Tokens;
             slot.Tokens = null;
+            slot.PendingWrite = false;
             if (slot.Config is null) return slot.Status;
             var revoked = true;
             if (slot.Config.IsKick) return slot.Status = new("disconnected", "Conta Kick desconectada neste computador.");
@@ -227,6 +230,7 @@ internal sealed class OAuthSessions
         var provider = slot.Provider!;
         try
         {
+            if (slot.PendingWrite) Store(slot, tokens);
             var renew = tokens.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(2) && tokens.RefreshToken is not null;
             if (renew)
                 tokens = await Refresh(slot, provider, tokens, cancellation).ConfigureAwait(false);
@@ -255,14 +259,18 @@ internal sealed class OAuthSessions
     private static async Task<OAuthTokens> Refresh(Slot slot, OAuthProvider provider, OAuthTokens tokens, CancellationToken cancellation)
     {
         var refreshed = await provider.Refresh(tokens, cancellation).ConfigureAwait(false);
+        // Keep the rotated credential in memory even if the disk is temporarily unavailable.
+        slot.Tokens = refreshed;
+        slot.PendingWrite = true;
         Store(slot, refreshed);
         return refreshed;
     }
 
     private static void Store(Slot slot, OAuthTokens tokens)
     {
-        slot.Tokens = tokens;
         slot.Vault.Write(tokens);
+        slot.PendingWrite = false;
+        slot.Tokens = tokens;
     }
 
     private static void Connected(Slot slot, OAuthAccount account)
@@ -280,6 +288,7 @@ internal sealed class OAuthSessions
     private static void Expire(Slot slot, string message)
     {
         slot.Tokens = null;
+        slot.PendingWrite = false;
         try { slot.Vault.Remove(); }
         catch (Exception error) when (IsStorageError(error)) { }
         slot.Status = new("expired", message);
