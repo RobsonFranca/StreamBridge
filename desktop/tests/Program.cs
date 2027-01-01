@@ -6,6 +6,12 @@ using StreamBridge.Desktop.Bridge;
 using StreamBridge.Desktop.Music;
 using StreamBridge.Desktop.Overlays;
 
+if (args.FirstOrDefault() == "--oauth")
+{
+    await OAuthTests.Run(args.ElementAtOrDefault(1));
+    return;
+}
+
 if (args.FirstOrDefault() == "--diagnostics")
 {
     DiagnosticTests.Run();
