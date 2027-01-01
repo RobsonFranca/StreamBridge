@@ -75,6 +75,7 @@ function createTwitchChat({
   addChatEvent,
   isHighlightedUser,
   maxMessages,
+  onRedemption,
   twitchRewardStatus
 }) {
   let badgeLookup;
@@ -286,9 +287,21 @@ function createTwitchChat({
                 if (seen.has(metadata.message_id)) break;
                 seen.add(metadata.message_id);
                 if (seen.size > maxMessages) seen.delete(seen.values().next().value);
-                addMessage("twitch", event.user_name || event.user_login || "Usuário", null,
-                  event.user_input || event.message?.text || "", event.redeemed_at, null, null,
-                  event.reward?.title || event.reward?.type?.replace(/_/g, " ") || "Pontos do canal");
+                const user = event.user_name || event.user_login || "Usuário";
+                const input = event.user_input || event.message?.text || "";
+                const reward = event.reward?.title || event.reward?.type?.replace(/_/g, " ") || "Pontos do canal";
+                addMessage("twitch", user, null, input, event.redeemed_at, null, null, reward);
+                const type = metadata.subscription_type ?? payload.subscription?.type;
+                const broadcasterId = event.broadcaster_user_id;
+                const automatic = type === "channel.channel_points_automatic_reward_redemption.add";
+                const rewardId = automatic && typeof event.reward?.type === "string"
+                  ? broadcasterId + ":" + event.reward.type.toUpperCase()
+                  : type === "channel.channel_points_custom_reward_redemption.add" ? event.reward?.id : null;
+                if (onRedemption && broadcasterId === account.user_id && typeof rewardId === "string" && rewardId) {
+                  const cost = event.reward?.cost;
+                  onRedemption({ type, channel: broadcasterId, rewardId, id: event.id || metadata.message_id,
+                    user, reward, cost: Number.isSafeInteger(cost) && cost >= 0 ? cost : null, userInput: input });
+                }
                 break;
               }
               case "revocation":

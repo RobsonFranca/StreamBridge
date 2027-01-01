@@ -68,24 +68,13 @@
     } catch { return null; }
   }
 
-  let codeEditor;
-  function editorScript() {
-    if (typeof createOverlayCodeEditor === "function") return Promise.resolve();
-    return codeEditor ??= new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = "overlays/overlay-editor.js";
-      script.onload = resolve;
-      script.onerror = () => { codeEditor = null; reject(new Error("Não foi possível carregar o editor.")); };
-      document.head.append(script);
-    });
-  }
   async function edit(id, onSaved) {
-    await editorScript();
-    const [data, snapshots, initialAssets] = await Promise.all([invoke("state"), catalog(), invoke("assets", { id })]);
+    const [data, snapshots] = await Promise.all([invoke("state"), catalog()]);
     const action = data.actions.find(item => item.id === id);
     if (!action) throw new Error("Ação indisponível.");
     const links = new Map(action.links.map(link => [keyOf(link.key), link]));
-    let assets = initialAssets;
+    const media = { visual: action.effect.visual, audio: action.effect.audio };
+    const textDefaults = action.effect.text ?? { font: "system", size: 28, color: "#ffffff", position: "over" };
     const dialog = document.createElement("dialog");
     dialog.className = "overlay-dialog reward-action-dialog";
     const animationOptions = Object.entries(labels).map(([value, label]) => '<option value="' + value + '">' + label + '</option>').join("");
@@ -93,63 +82,60 @@
       '<div class="reward-editor-fields"><label class="module-field">Nome<input name="name" maxlength="80" required></label>' +
       '<label class="module-field">Descrição<textarea name="description" maxlength="500"></textarea></label>' +
       flag("enabled", "Ação ativa") + number("duration", "Duração (s)", 1, 120) +
-      '<label class="module-field">Mensagem<textarea name="message" maxlength="1000"></textarea></label>' +
-      flag("showMessage", "Exibir mensagem") + flag("showUser", "Exibir usuário") + flag("showPlatform", "Exibir plataforma") +
-      '<details><summary>Mídia e áudio</summary><div class="reward-number-grid">' +
-      select("visual", "Imagem ou vídeo") + select("audio", "Áudio") +
-      number("width", "Largura", 1, 7680) + number("height", "Altura", 1, 4320) +
-      number("x", "Posição horizontal", -7680, 7680) + number("y", "Posição vertical", -4320, 4320) +
+      '<details open><summary>Imagem ou vídeo</summary><p class="hint" data-visual-file></p><div class="action-row" data-visual-actions></div>' +
+      '<div class="reward-number-grid">' +
       number("opacity", "Opacidade (%)", 0, 100) + number("videoVolume", "Volume do vídeo (%)", 0, 100) +
-      number("audioVolume", "Volume do áudio (%)", 0, 100) + flag("keepRatio", "Manter proporção") + flag("loop", "Repetir mídia") +
-      '</div><div class="action-row" data-media-actions></div><ul data-files></ul></details>' +
+      flag("keepRatio", "Manter proporção (recorta as bordas)") + flag("loop", "Repetir mídia") + '</div></details>' +
+      '<details open><summary>Som</summary><p class="hint" data-audio-file></p><div class="action-row" data-audio-actions></div>' +
+      number("audioVolume", "Volume do som (%)", 0, 100) + '</details>' +
+      '<details open><summary>Texto</summary><label class="module-field">Mensagem<textarea name="message" maxlength="1000"></textarea></label>' +
+      '<details><summary>Variáveis da mensagem</summary><ul class="hint">' +
+      '<li><code>{{user}}</code> — nome de quem fez o resgate</li>' +
+      '<li><code>{{reward}}</code> — nome da recompensa</li>' +
+      '<li><code>{{platform}}</code> — plataforma do resgate</li>' +
+      '<li><code>{{cost}}</code> — custo em pontos</li>' +
+      '<li><code>{{userInput}}</code> — texto enviado no resgate, quando houver</li>' +
+      '<li><code>{{actionName}}</code> — nome da ação</li></ul>' +
+      '<p class="hint">Exemplo <code>{{user}} entrou em serviço na colmeia!</code></p></details>' +
+      flag("showMessage", "Exibir mensagem") + flag("showUser", "Exibir usuário em linha separada") + flag("showPlatform", "Exibir plataforma") +
+      '<div class="reward-number-grid">' +
+      select("textFont", "Fonte", '<option value="system">Padrão</option><option value="arial">Arial</option><option value="georgia">Georgia</option><option value="verdana">Verdana</option><option value="mono">Monoespaçada</option>') +
+      number("textSize", "Tamanho (px)", 8, 144) +
+      '<label class="module-field">Cor<input type="color" name="textColor"></label>' +
+      select("textPosition", "Posição em relação à imagem", '<option value="over">Sobre a imagem</option><option value="above">Acima</option><option value="below">Abaixo</option><option value="left">À esquerda</option><option value="right">À direita</option>') +
+      '</div><p class="hint" data-legacy-text hidden>Alterar a aparência do texto substitui o visual HTML/CSS salvo.</p></details>' +
       '<details><summary>Animações</summary><div class="reward-number-grid">' +
       select("entrance", "Entrada", animationOptions) + select("exit", "Saída", animationOptions) +
       number("animationMs", "Duração da animação (ms)", 0, 10000) + '</div></details>' +
-      '<details><summary>HTML e CSS</summary>' +
-      '<p class="hint">{{user}} {{reward}} {{platform}} {{cost}} {{userInput}} {{actionName}} {{message}}</p>' +
-      '<div data-code-html></div>' +
-      '<div data-code-css></div></details>' +
       '<details open><summary>Resgates vinculados</summary><label class="module-field">Buscar recompensa<input type="search" data-search></label>' +
-      '<div data-links></div></details></div><aside><div class="reward-preview" data-preview></div><div class="action-row" data-preview-actions></div></aside>' +
+      '<div data-links></div></details></div><aside><div class="reward-preview" data-preview></div><p class="hint">Ajuste o tamanho e a posição da fonte de navegador no OBS.</p><div class="action-row" data-preview-actions></div></aside>' +
       '</div><p role="status" data-edit-status></p><footer class="action-row" data-edit-buttons><button type="submit">Salvar</button></footer></form>';
     const form = dialog.querySelector("form");
     const info = dialog.querySelector("[data-edit-status]");
     const get = name => dialog.querySelector("[data-" + name + "]");
     const preview = get("preview");
-    const html = createOverlayCodeEditor(dialog.querySelector("[data-code-html]"), action.effect.html, "HTML da ação", () => {});
-    const css = createOverlayCodeEditor(dialog.querySelector("[data-code-css]"), action.effect.css, "CSS da ação", () => {});
-    const options = Object.fromEntries(Object.entries({ ...action.effect, name: action.name, description: action.description, enabled: action.enabled })
-      .filter(([key]) => form.elements.namedItem(key)));
-    function assetOptions() {
-      for (const [key, filter] of [["visual", /\.(png|jpe?g|webp|gif|mp4|webm)$/i], ["audio", /\.(mp3|wav|ogg|m4a)$/i]]) {
-        const field = form.elements[key];
-        const current = field.value || options[key];
-        field.replaceChildren(new Option("Nenhum", ""), ...assets.filter(name => filter.test(name)).map(name => new Option(name, name)));
-        field.value = assets.includes(current) ? current : "";
-      }
-      const list = get("files");
-      list.replaceChildren(...assets.map(name => {
-        const line = document.createElement("li");
-        line.append(document.createTextNode("./assets/" + name + " "),
-          button("Remover", () => perform(async () => { assets = await invoke("removeAsset", { id, name }); assetOptions(); })));
-        return line;
-      }));
-    }
-    assetOptions();
+    const options = { ...action.effect, name: action.name, description: action.description, enabled: action.enabled,
+      textFont: textDefaults.font, textSize: textDefaults.size, textColor: textDefaults.color, textPosition: textDefaults.position };
+    const legacy = !action.effect.text && Boolean(action.effect.html || action.effect.css);
+    get("legacy-text").hidden = !legacy;
     for (const [key, value] of Object.entries(options)) {
       const field = form.elements.namedItem(key);
+      if (!field) continue;
       if (field.type === "checkbox") field.checked = value;
       else field.value = value ?? "";
     }
     function readEffect() {
-      const effect = {};
+      const effect = { ...action.effect, ...media };
       for (const name of Object.keys(action.effect)) {
         const field = form.elements.namedItem(name);
         if (!field) continue;
         effect[name] = field.type === "checkbox" ? field.checked : field.type === "number" ? field.valueAsNumber :
           (name === "audio" || name === "visual") ? field.value || null : field.value;
       }
-      return { ...effect, html: html.value, css: css.value };
+      const text = { font: form.elements.textFont.value, size: form.elements.textSize.valueAsNumber,
+        color: form.elements.textColor.value, position: form.elements.textPosition.value };
+      if (!legacy || Object.keys(text).some(key => text[key] !== textDefaults[key])) effect.text = text;
+      return effect;
     }
     let working = false;
     async function perform(task) {
@@ -161,16 +147,30 @@
     }
     async function showPreview(audioOnly = false) {
       if (!form.reportValidity()) return;
-      if (audioOnly && !form.elements.audio.value) { info.textContent = "Selecione um arquivo de áudio."; return; }
+      if (audioOnly && !media.audio) { info.textContent = "Selecione um arquivo de áudio."; return; }
       const { url } = await invoke("preview", { id, effect: readEffect(), audioOnly });
       if (!dialog.open) return;
       const frame = iframe(audioOnly ? "Teste de áudio" : "Prévia da ação");
       frame.src = url;
       preview.replaceChildren(frame);
     }
-    get("media-actions").append(button("Adicionar arquivo", () => perform(async () => {
-      assets = await invoke("addAsset", { id }); assetOptions();
-    })), button("Testar áudio", () => perform(() => showPreview(true))));
+    for (const [slot, label] of [["visual", "Escolher imagem ou vídeo"], ["audio", "Escolher som"]]) {
+      const description = get(slot + "-file");
+      const remove = button("Remover", () => { media[slot] = null; updateMedia(); });
+      const test = slot === "audio" ? button("Testar som", () => perform(() => showPreview(true))) : null;
+      function updateMedia() {
+        description.textContent = media[slot] ?? "Nenhum arquivo selecionado.";
+        remove.disabled = !media[slot];
+        if (test) test.disabled = !media[slot];
+      }
+      const actions = get(slot + "-actions");
+      actions.append(button(label, () => perform(async () => {
+        const file = await invoke("selectMedia", { id, name: slot });
+        if (file) { media[slot] = file; updateMedia(); }
+      })), remove);
+      if (test) actions.append(test);
+      updateMedia();
+    }
     get("preview-actions").append(button("Testar prévia", () => perform(() => showPreview())),
       button("Parar prévia", () => preview.replaceChildren()));
     get("edit-buttons").prepend(button("Fechar", () => dialog.close()));
@@ -263,6 +263,7 @@
       showQueue(state);
       const fields = settings.elements;
       for (const [name, value] of Object.entries(state.globals)) {
+        if (!fields[name]) continue;
         if (fields[name].type === "checkbox") fields[name].checked = value;
         else fields[name].value = value;
       }
@@ -270,7 +271,7 @@
         event.preventDefault();
         void report(async () => {
           const globals = Object.fromEntries(Object.keys(state.globals).map(key =>
-            [key, fields[key].type === "checkbox" ? fields[key].checked : fields[key].valueAsNumber]));
+            [key, !fields[key] ? state.globals[key] : fields[key].type === "checkbox" ? fields[key].checked : fields[key].valueAsNumber]));
           showQueue(await invoke("configure", { globals }));
           feedback.textContent = "Configurações salvas.";
         });

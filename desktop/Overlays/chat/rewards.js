@@ -4,19 +4,7 @@
 
   if (!document.body.dataset.action) {
     const frames = new Map();
-    let size = { width: 1920, height: 1080 };
-    function resize() {
-      const scale = Math.min(innerWidth / size.width, innerHeight / size.height);
-      main.style.width = size.width + "px";
-      main.style.height = size.height + "px";
-      main.style.transformOrigin = "top left";
-      main.style.transform = "translate(" + (innerWidth - size.width * scale) / 2 + "px," +
-        (innerHeight - size.height * scale) / 2 + "px) scale(" + scale + ")";
-    }
-
     function display(frame) {
-      size = frame;
-      resize();
       const keep = new Set(frame.runs.map(run => run.id));
       for (const [id, element] of frames) if (!keep.has(id)) { element.remove(); frames.delete(id); }
       for (const run of frame.runs) {
@@ -26,9 +14,7 @@
         element.setAttribute("sandbox", "allow-scripts allow-same-origin");
         element.setAttribute("allow", "autoplay");
         element.src = root + "/action/" + run.id + "/";
-        Object.assign(element.style, {
-          left: run.x + "px", top: run.y + "px", width: run.width + "px", height: run.height + "px"
-        });
+        Object.assign(element.style, { inset: "0", width: "100%", height: "100%" });
         frames.set(run.id, element);
         main.append(element);
       }
@@ -42,12 +28,11 @@
         try { display(JSON.parse(event.data)); } catch { /* Wait for the next snapshot. */ }
       };
       socket.onclose = () => {
-        display({ ...size, runs: [] });
+        display({ runs: [] });
         setTimeout(connect, delay);
         delay = Math.min(delay * 2, 5000);
       };
     }
-    addEventListener("resize", resize);
     connect();
     return;
   }
@@ -81,6 +66,12 @@
     const duration = effect.duration * 1000;
     if (elapsed >= duration) return;
     const volume = frame.volume / 100;
+    const textStyle = effect.text;
+    const side = textStyle && textStyle.position !== "over" && !frame.audioOnly && effect.visual &&
+      (effect.showUser || effect.showPlatform || effect.showMessage && effect.message.trim());
+    const horizontal = side && ["left", "right"].includes(textStyle.position);
+    const before = side && ["left", "above"].includes(textStyle.position);
+    if (side) Object.assign(main.style, { display: "flex", flexDirection: horizontal ? "row" : "column", alignItems: "center" });
     function addMedia(type, file, level) {
       if (!file) return;
       const node = document.createElement(type);
@@ -101,8 +92,11 @@
       node.src = "assets/" + encodeURIComponent(file);
       node.className = "reward-media";
       if (type !== "audio") {
-        Object.assign(node.style, { position: "absolute", inset: "0", width: "100%", height: "100%",
-          objectFit: effect.keepRatio ? "contain" : "fill", opacity: effect.opacity / 100 });
+        const placement = side ? { flex: "1 1 0", minWidth: "0", minHeight: "0",
+          width: horizontal ? "0" : "100%", height: horizontal ? "100%" : "0" } :
+          { position: "absolute", inset: "0", width: "100%", height: "100%" };
+        Object.assign(node.style, { ...placement,
+          objectFit: effect.keepRatio ? "cover" : "fill", opacity: effect.opacity / 100 });
       }
       main.append(node);
       if (type !== "img" && !frame.muted) void node.play().catch(() => {});
@@ -118,16 +112,26 @@
         platform: effect.showPlatform ? frame.platform : "", cost: frame.cost, userInput: frame.userInput,
         actionName: frame.name
       };
-      values.message = effect.showMessage ? effect.message.replace(tokens, (_, key) => String(values[key] ?? "")) : "";
+      values.message = effect.showMessage
+        ? effect.message.replace(tokens, (_, key) => String((key === "user" ? frame.user : values[key]) ?? ""))
+        : "";
       const text = document.createElement("div");
       text.className = "reward-content";
       Object.assign(text.style, { position: "relative", zIndex: "1" });
-      if (effect.html) text.append(createOverlayTemplate(location.pathname.replace(/\/$/, ""))(effect.html, values));
+      if (effect.html && !textStyle) text.append(createOverlayTemplate(location.pathname.replace(/\/$/, ""))(effect.html, values));
       else {
         Object.assign(text.style, {
-          color: "white", font: "bold clamp(16px, 6vw, 32px)/1.25 system-ui", padding: "8px",
+          color: textStyle?.color ?? "white", font: "bold clamp(16px, 6vw, 32px)/1.25 system-ui", padding: "8px",
           textAlign: "center", textShadow: "0 1px 5px black", whiteSpace: "pre-wrap", overflowWrap: "anywhere"
         });
+        if (textStyle) {
+          const fonts = { system: "system-ui", arial: "Arial, sans-serif", georgia: "Georgia, serif",
+            verdana: "Verdana, sans-serif", mono: "monospace" };
+          text.style.fontFamily = fonts[textStyle.font] ?? fonts.system;
+          text.style.fontSize = textStyle.size + "px";
+        }
+        if (side) Object.assign(text.style, { flex: "0 0 auto", boxSizing: "border-box", overflow: "hidden",
+          maxWidth: horizontal ? "45%" : "100%", maxHeight: horizontal ? "100%" : "50%", order: before ? "-1" : "1" });
         if (values.message) text.append(Object.assign(document.createElement("div"), { textContent: values.message }));
         const detail = [values.user, values.platform].filter(Boolean).join(" · ");
         if (detail) text.append(Object.assign(document.createElement("div"), { textContent: detail }));

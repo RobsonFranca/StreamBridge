@@ -204,7 +204,11 @@
     const name = await askName("Importar template ZIP", "", true);
     if (name === null) return;
     const item = await call("import", { name }, { timeoutMs: 900000 }, type);
-    if (item && type === category) await refreshList(item.id);
+    if (item && type === category) {
+      await refreshList(item.id);
+      if (item.warnings?.length)
+        feedback.textContent = item.warnings.map(warning => "Aviso: " + warning).join(" ");
+    }
   });
 
   page.addEventListener("keydown", event => {

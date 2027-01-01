@@ -95,8 +95,6 @@
           <summary>Configurações globais e fila</summary>
           <form data-reward-globals>
             <div class="reward-number-grid">
-              <label class="module-field">Largura<input name="width" type="number" min="320" max="7680" required></label>
-              <label class="module-field">Altura<input name="height" type="number" min="180" max="4320" required></label>
               <label class="module-field">Volume geral (%)<input name="volume" type="number" min="0" max="100" required></label>
               <label class="module-field">Intervalo (ms)<input name="intervalMs" type="number" min="0" max="60000" required></label>
             </div>
@@ -159,8 +157,36 @@
     <section class="module-page" id="rewards-page" aria-labelledby="rewards-title" hidden>
       <div class="panel-heading">
         <h1 id="rewards-title">Resgates</h1>
-        <button type="button" class="secondary" data-rewards-refresh>Atualizar lista</button>
+        <div class="panel-heading">
+          <button type="button" class="secondary" data-rewards-refresh>Atualizar lista</button>
+          <button type="button" class="secondary" id="open-reward-monitor" aria-haspopup="dialog" aria-controls="reward-monitor">Monitor de eventos</button>
+        </div>
       </div>
+      <dialog class="overlay-dialog reward-monitor" id="reward-monitor" aria-labelledby="reward-monitor-title">
+        <h2 id="reward-monitor-title">Monitor de resgates</h2>
+        <p class="hint">Acompanhe os resgates da Kick e da Twitch que chegam enquanto o monitor está aberto.</p>
+        <div class="reward-monitor-controls">
+          <button type="button" class="secondary" data-monitor-source="kick"></button>
+          <button type="button" class="secondary" data-monitor-source="twitch"></button>
+        </div>
+        <p class="hint">Os botões usam os canais configurados no chat. Na Twitch, a conta do canal precisa estar autorizada para resgates.</p>
+        <div class="reward-monitor-controls">
+          <label for="kick-redemptions-status">Estado na API da Kick</label>
+          <select id="kick-redemptions-status">
+            <option value="accepted">Aceitos</option>
+            <option value="pending">Pendentes</option>
+            <option value="rejected">Rejeitados</option>
+          </select>
+          <button type="button" class="secondary" id="inspect-kick-redemptions">Consultar API da Kick</button>
+        </div>
+        <ol id="reward-monitor-log" role="log" aria-label="Eventos de resgate"></ol>
+        <form method="dialog">
+          <div class="reward-monitor-controls">
+            <button type="button" class="secondary" id="clear-reward-monitor">Limpar</button>
+            <button type="submit" class="secondary" autofocus>Fechar</button>
+          </div>
+        </form>
+      </dialog>
       <p class="hint" data-rewards-feedback role="status"></p>
       <div class="module-grid">
         <article class="panel" data-rewards-platform="twitch">

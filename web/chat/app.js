@@ -17,6 +17,21 @@
       }
     });
   }
+  document.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (button?.id === "open-reward-monitor") {
+      refreshControls();
+      document.getElementById("reward-monitor").showModal();
+    } else if (button?.id === "inspect-kick-redemptions") {
+      void inspectKickRedemptions(button);
+    } else if (button?.id === "clear-reward-monitor") {
+      document.getElementById("reward-monitor-log").replaceChildren();
+    } else if (button?.dataset.monitorSource) {
+      connections[button.dataset.monitorSource].form.requestSubmit();
+    }
+  });
+
+
   const expandChat = document.getElementById("expand-chat");
   const main = expandChat.closest("main");
   const twitchRewardStatus = document.getElementById("twitch-reward-status");
@@ -264,6 +279,13 @@
       button.setAttribute("aria-label", action + " " + label);
       button.classList.toggle("disconnect", input.disabled);
     }
+    for (const button of document.querySelectorAll("[data-monitor-source]")) {
+      const { status, label, channel } = sources[button.dataset.monitorSource];
+      const input = connections[button.dataset.monitorSource].input;
+      const action = status === "connecting" ? "Cancelar conexão" : status === "connected" ? "Desconectar" : "Conectar";
+      const name = status === "connected" || status === "connecting" ? channel : input.value.trim();
+      button.textContent = [label, name, action].filter(Boolean).join(" · ");
+    }
   }
 
   function resetMessages() {
@@ -471,7 +493,136 @@
     }, 20000);
   }
 
+  function appendRewardMonitorRow(row) {
+    const log = document.getElementById("reward-monitor-log");
+    const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+    log.append(row);
+    if (log.childElementCount > 100) log.firstElementChild.remove();
+    if (follow) log.scrollTop = log.scrollHeight;
+  }
+
+  function redactMonitorCredentials(key, value) {
+    const credentialKey = /authorization|auth$|authentication|token|password|passwd|secret|cookie|apikey|accesskey|privatekey|credential|signature|sessionid|^session$|^code$/i;
+    const hidden = "[oculto]";
+    const redactText = value => value
+      .replace(/\b(?:Bearer|Basic|OAuth)\s+[^\s,;"']+/gi, scheme => scheme.split(/\s/)[0] + " " + hidden)
+      .replace(/([?&](?:[^&#=\s]*(?:token|secret|password|api[-_]?key|credential|signature)|auth|code)=)[^&#\s]+/gi, "$1" + hidden);
+    if (credentialKey.test(key.replace(/[^a-z0-9]/gi, ""))) return hidden;
+    if (typeof value !== "string") return value;
+
+    if (/^\s*[{[]/.test(value)) {
+      try {
+        const parsed = JSON.parse(value);
+        const sanitized = JSON.stringify(parsed, redactMonitorCredentials);
+        return sanitized === JSON.stringify(parsed) ? value : sanitized;
+      } catch {
+        // Keep non-JSON strings readable.
+      }
+    }
+    return redactText(value);
+  }
+
+  function showKickRedemptionFrame(raw, envelope, data, room, eventName) {
+    if (!document.getElementById("reward-monitor")?.open) return;
+
+    const sanitizedEnvelope = JSON.stringify(envelope, redactMonitorCredentials);
+    const safeRaw = sanitizedEnvelope === JSON.stringify(envelope) ? raw : sanitizedEnvelope;
+    let decoded = data;
+    if (typeof data === "string") {
+      try { decoded = JSON.parse(data); }
+      catch { decoded = data; }
+    }
+
+    const row = document.createElement("li");
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = [
+      new Date().toLocaleTimeString(), "Kick", eventName, room || "Canal Pusher ausente no frame"
+    ].join(" · ");
+    const text = document.createElement("pre");
+    text.textContent = [
+      "Envelope recebido", safeRaw, "", "Conteúdo de data",
+      decoded === undefined ? "(campo ausente)" : JSON.stringify(decoded, redactMonitorCredentials, 2)
+    ].join("\n");
+    details.append(summary, text);
+    row.append(details);
+    appendRewardMonitorRow(row);
+  }
+
+  async function inspectKickRedemptions(button) {
+    const method = "rewards.kick.inspectRedemptions";
+    const bridge = window.StreamBridge;
+    const status = document.getElementById("kick-redemptions-status").value;
+    const row = document.createElement("li");
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    const output = document.createElement("pre");
+    summary.textContent = [new Date().toLocaleTimeString(), "Kick API", "GET redemptions", "status=" + status].join(" · ");
+    output.textContent = "Consultando a primeira página…";
+    details.open = true;
+    details.append(summary, output);
+    row.append(details);
+    appendRewardMonitorRow(row);
+
+    button.disabled = true;
+    try {
+      if (!bridge?.hasCapability(method)) {
+        output.textContent = "Consulta indisponível nesta versão do Desktop.";
+        return;
+      }
+      const response = await bridge.invoke(method, { status }, { timeoutMs: 30000 });
+      output.textContent = JSON.stringify(response, redactMonitorCredentials, 2);
+    } catch (error) {
+      output.textContent = redactMonitorCredentials("", error.message || "A consulta falhou.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function relayRedemption(platform, event) {
+    const bridge = window.StreamBridge;
+    const method = "rewards." + platform + ".redeemed";
+    let resultLine;
+    if (document.getElementById("reward-monitor")?.open) {
+
+      const row = document.createElement("li");
+      const details = document.createElement("pre");
+      const eventName = platform === "kick" ? "RewardRedeemedEvent" : event.type || "Resgate de pontos";
+      details.textContent = [
+        new Date().toLocaleTimeString(), sources[platform].label, eventName,
+        JSON.stringify({
+          canal: event.channel, recompensa: event.reward?.slice(0, 200), idRecompensa: event.rewardId,
+          idResgate: event.id, custo: event.cost
+        }, null, 2)
+      ].join("\n");
+      resultLine = document.createElement("p");
+      resultLine.textContent = "Encaminhando ao Desktop…";
+      row.append(details, resultLine);
+      appendRewardMonitorRow(row);
+    }
+    if (!bridge?.hasCapability(method)) {
+      if (resultLine) resultLine.textContent = "Encaminhamento indisponível nesta versão do Desktop.";
+      return;
+    }
+    const options = platform === "kick" && !event.rewardId ? { timeoutMs: 30000 } : undefined;
+    void bridge.invoke(method, event, options).then(result => {
+      if (!resultLine) return;
+      if (result?.status === "unresolved") {
+        resultLine.textContent = "A Kick não enviou o ID e o catálogo não identificou uma recompensa única.";
+        return;
+      }
+      const outcome = result?.status === "published" || result === true
+        ? "Alerta enviado ao servidor de overlays."
+        : "Resgate recebido sem disparar alerta. Verifique o vínculo e se a ação está ativa. Resgates repetidos são ignorados.";
+      resultLine.textContent = result?.resolvedId ? "ID encontrado no catálogo: " + result.resolvedId + " · " + outcome : outcome;
+    }).catch(error => {
+      if (resultLine) resultLine.textContent = "Falha no encaminhamento (" + (error.code || "erro desconhecido") + ").";
+      console.warn("Não foi possível encaminhar o resgate de " + platform + ".", error.code);
+    });
+  }
+
   const { connectTwitch, stopTwitchRewards, setTwitchRewardSession } = createTwitchChat({
+    onRedemption: event => relayRedemption("twitch", event),
     sources,
     setSourceStatus,
     refreshControls,
@@ -487,6 +638,8 @@
   });
 
   const { connectKick } = createKickChat({
+    onRedemption: event => relayRedemption("kick", event),
+    onRedemptionFrame: showKickRedemptionFrame,
     sources,
     setSourceStatus,
     refreshControls,

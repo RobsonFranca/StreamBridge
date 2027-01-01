@@ -703,13 +703,44 @@
 .rewards-list h3, .rewards-list p { margin: 0; }
 .rewards-list p { margin-top: 4px; }
 
+.reward-monitor {
+  width: min(740px, 94vw);
+}
+.reward-monitor-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#reward-monitor-log {
+  height: min(42vh, 360px);
+  overflow: auto;
+  padding: 12px;
+  list-style: none;
+  background: #14161b;
+  border-radius: 8px;
+}
+#reward-monitor-log:empty::before {
+  content: "Aguardando resgates…";
+}
+#reward-monitor-log li {
+  padding: 8px 0;
+  border-bottom: 1px solid #ffffff24;
+}
+#reward-monitor-log pre, #reward-monitor-log p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#reward-monitor-log p { margin-top: 6px; }
+
 .reward-action-dialog { width: min(1040px, 94vw); max-height: 90vh; overflow: auto; }
 .reward-action-dialog form { display: block; }
 .reward-editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .75fr); gap: 16px; }
 .reward-editor-fields { display: grid; align-content: start; gap: 10px; min-width: 0; }
 .reward-number-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; }
 .reward-preview { display: grid; min-height: 130px; border: 1px solid currentColor; border-radius: 6px; overflow: hidden; }
-.reward-action-dialog .reward-preview { min-height: 230px; }
+.reward-action-dialog .reward-preview { position: relative; min-height: 230px; }
+.reward-action-dialog .reward-preview iframe { position: absolute; inset: 0; height: 100%; }
 .reward-preview iframe { display: block; width: 100%; min-height: inherit; border: 0; background: transparent; }
 .reward-link-group { display: grid; gap: 6px; min-inline-size: 0; }
 .reward-link-group img { width: 24px; height: 24px; object-fit: contain; }

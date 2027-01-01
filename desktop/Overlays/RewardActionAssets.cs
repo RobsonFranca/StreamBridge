@@ -53,21 +53,27 @@ internal sealed partial class RewardActions
             throw OverlayJson.Invalid("Arquivo visual ou áudio ausente ou incompatível.");
     }
 
-    internal void AddAsset(Guid id, string file)
+    internal string AddAsset(Guid id, string file, string? slot = null)
     {
         lock (gate)
         {
             var selected = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
             var stem = Regex.Replace(selected, "[^a-z0-9_-]+", "-").Trim('-');
-            var name = (stem.Length == 0 ? "asset" : stem[..Math.Min(60, stem.Length)]) + Path.GetExtension(file).ToLowerInvariant();
+            stem = stem.Length == 0 ? "asset" : stem[..Math.Min(48, stem.Length)];
+            var extension = Path.GetExtension(file).ToLowerInvariant();
+            var name = stem + extension;
+            if (slot == "visual" && extension is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".mp4" or ".webm") ||
+                slot == "audio" && Mime(name)?.StartsWith("audio/", StringComparison.Ordinal) != true)
+                throw OverlayJson.Invalid("O arquivo não é compatível com esta opção de mídia.");
             var names = Assets(id);
-            if (names.Contains(name)) throw OverlayJson.Invalid("Já existe um arquivo com esse nome na ação.");
+            for (var suffix = 2; names.Contains(name); suffix++) name = $"{stem}-{suffix}{extension}";
             var folder = AssetsPath(id);
             if (names.Length >= CountLimit || names.Sum(item => new FileInfo(Path.Combine(folder, item)).Length) +
                 new FileInfo(file).Length > TotalLimit)
                 throw OverlayJson.Invalid("Limite de arquivos ou tamanho total da ação atingido.");
             using var input = File.OpenRead(file);
             StoreAsset(folder, name, input, input.Length);
+            return name;
         }
     }
 

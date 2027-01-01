@@ -53,7 +53,7 @@ Os cartões das abas **Chat** e **Player** mostram uma prévia do template salvo
 
 Em **Configurações globais da categoria** ou nas configurações da cópia, ajuste **Segundos visível por música** e **Animação de entrada**. Use 0 para deixar o tempo ilimitado. Com um tempo definido, `!music` mostra de novo a faixa atual por esse período. **Simular !music** permite testar esse comportamento na prévia.
 
-Duplique o padrão ou crie um novo projeto. Os ZIPs de música usam `layout.html`, `style.css`, `config.json` e assets opcionais em `assets/`. Use tags fechadas, condições `{{#if hasTrack}}…{{/if}}` e tokens como `{{title}}`. Para a capa, use `src="{{artworkUrl}}"`. Para a barra, use `style="width: {{progress}}%"`. O motor vincula `position`, `positionMs` e `progress` aos nós existentes entre mensagens do WebSocket.
+Duplique o padrão ou crie um novo projeto. Os ZIPs de música usam `layout.html`, `style.css`, `config.json` e assets opcionais em `assets/`. Use HTML5, condições `{{#if hasTrack}}…{{/if}}` e tokens como `{{title}}`. Para a capa, use `src="{{artworkUrl}}"`. Para a barra, use `style="width: {{progress}}%"`. O motor vincula `position`, `positionMs` e `progress` aos nós existentes entre mensagens do WebSocket.
 
 | Grupo | Variáveis |
 | --- | --- |
@@ -90,7 +90,7 @@ Para uso sem login, o overlay carrega uma versão local do catálogo global da T
 
 Na aba **Configurações**, marque **Sobrescrever padrão global** só para o que deve ser diferente neste overlay. Os filtros de bot, comando e usuário ignorado têm prioridade. Na lista de ignorados, use `twitch:123` ou `kick:usuario`, separados por vírgula. A identificação de bot e funções depende dos dados recebidos no chat.
 
-Importe imagens PNG, JPEG, WebP e GIF ou fontes WOFF, WOFF2, TTF e OTF pela aba **Assets**. Copie o caminho `./assets/nome.ext` para usar em `src` de imagens ou em `url(...)` no CSS. Cada asset tem até 2 MB, e o pacote comporta até 24 assets e 12 MB no total. **Exportar ZIP** inclui o template e os ajustes portáteis. A lista de usuários ignorados fica no computador de origem. **Importar ZIP** cria um novo ID.
+A aba **Assets** aceita imagens PNG, JPEG, WebP, GIF, AVIF e SVG, fontes WOFF, WOFF2, TTF e OTF e folhas CSS. Um ZIP pode organizar os arquivos em subpastas de `assets/`, por exemplo `assets/images/logo.svg` e `assets/css/tema.css`. Cada arquivo tem até 2 MB, e o pacote comporta até 64 arquivos e 12 MB de recursos. **Exportar ZIP** mantém os arquivos e os ajustes portáteis. A lista de usuários ignorados fica no computador de origem. **Importar ZIP** cria um novo ID.
 
 Os arquivos ficam em `%LOCALAPPDATA%/StreamBridge/overlays/chat/<id>/`. O arquivo `current` aponta para a geração ativa, que contém `config.json`, `layout.html`, `message.html`, `style.css` e `assets/`. A ponte grava e valida uma geração completa antes de torná-la ativa.
 
@@ -100,7 +100,7 @@ O layout aceita fragmentos HTML com tags fechadas, como `<img />`, e exige exata
 
 Ao colar CSS com uma importação do Google Fonts, o editor avisa e remove essa linha ao salvar. As declarações de `font-family` são preservadas. Para usar a mesma fonte no OBS, importe o arquivo em **Assets** e aponte o `@font-face` para o caminho local.
 
-O HTML pode usar estilos inline, por exemplo `<span style="font-weight: 700">…</span>`. No template de mensagem, `style="color: {{userColor}}"` também é aceito. URLs em estilos inline devem apontar para assets locais.
+O HTML pode usar estilos inline, por exemplo `<span style="font-weight: 700">…</span>`. No template de mensagem, `style="color: {{userColor}}"` também é aceito. URLs em estilos inline podem apontar para recursos locais ou Data URIs permitidas.
 
 | Variáveis | Conteúdo |
 | --- | --- |

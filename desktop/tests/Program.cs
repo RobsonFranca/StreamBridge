@@ -28,6 +28,7 @@ try
     await TestNavigation();
     await TestMetadata();
     await TestSessionCapture();
+    await TestSessionHistoryIsolation();
     await TestOverlays();
     Console.WriteLine("Pedidos, recuperação, templates e WebSockets validados.");
 }
@@ -70,6 +71,33 @@ async Task TestIdleQueue()
     fake.End(secondId);
     for (var wait = 0; wait < 50 && fake.ClosedRequests < 4; wait++) await Task.Delay(20);
     Check(fake.ClosedRequests == 4, "último pedido devolve o player vazio");
+}
+
+async Task TestSessionHistoryIsolation()
+{
+    const string track = "CJeGZaKESQs";
+    var folder = Path.Combine(profile, "session-history");
+    var fake = new FakeProvider();
+    using var music = new MusicService(fake, folder);
+    using var service = new MusicRequests(music, folder);
+    var methods = Register(service);
+    var previous = (await Invoke(methods, "sessions.start")).GetProperty("current").GetProperty("id").GetGuid();
+    await Invoke(methods, "requests.updateSettings", new RequestSettings(Enabled: true, NoRepeats: true, AutoPlay: false));
+    var input = new { text = "https://youtu.be/" + track };
+    fake.Play(track);
+    await Reject(() => Invoke(methods, "requests.add", input));
+    fake.FinishVisibleTrack(track);
+    await Reject(() => Invoke(methods, "requests.add", input));
+    Check((await Invoke(methods, "history.list", new { id = previous })).EnumerateArray()
+        .Any(entry => entry.GetProperty("status").GetString() == "track-ended"), "faixa concluída registrada na sessão anterior");
+    await Invoke(methods, "sessions.end");
+
+    var current = (await Invoke(methods, "sessions.start")).GetProperty("current").GetProperty("id").GetGuid();
+    Check((await Invoke(methods, "history.list", new { id = current })).GetArrayLength() == 0, "sessão nova começa sem histórico");
+    await Invoke(methods, "requests.add", input);
+    await Reject(() => Invoke(methods, "requests.add", input));
+    Check((await Invoke(methods, "history.list", new { id = previous })).EnumerateArray()
+        .All(entry => entry.GetProperty("status").GetString() != "received"), "pedido novo não aparece no histórico anterior");
 }
 
 async Task TestSessionCapture()
@@ -272,11 +300,107 @@ async Task TestOverlays()
     var imported = store.Import(zip, "Música importada");
     Check(store.Get(imported.Id).Template == store.Get(project.Id).Template, "exportação/importação sem mensagem");
     Check(store.Get(imported.Id).Assets["pixel.png"].SequenceEqual(asset), "asset sobrevive ao ZIP");
+
+    var modern = new ChatTemplate("""
+        <section class="frame" aria-label="Chat" data-theme="live" style="container-type: inline-size">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <defs><linearGradient id="grad"><stop stop-color="red"/></linearGradient></defs>
+            <path d="M0 0h20v20z" fill="url(#grad)"/>
+          </svg>
+          <img src="./assets/images/pixel.png"><br>
+          <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Ccircle%20r%3D%224%22%2F%3E%3C%2Fsvg%3E">
+          <article id="messages"></article>
+        </section>
+        """,
+        """<article data-user="{{username}}" aria-label="{{messageText}}"><strong>{{username}}</strong><br>{{message}}</article>""",
+        """
+        @import "./assets/css/theme.css" layer(theme);
+        @font-face { font-family: Demo; src: url(data:font/woff2;base64,d09GMg==) format("woff2"); }
+        @media (min-width: 10px) { .frame { display: grid; } }
+        @supports (display: grid) {
+          @container (min-width: 10px) {
+            .frame::before { content: "\2605"; inline-size: clamp(1vw, 10cqw, 20vh); }
+          }
+        }
+        @keyframes pop { from { transform: translateX(min(1cqh, 1px)); } to { transform: translateX(calc(1px + 1vw)); } }
+        .frame { --accent: #fff; animation: pop 1s; unknown-property: demo;
+          background: conic-gradient(red, blue); mask: url("data:image/png;base64,iVBORw0KGgo=");
+          filter: drop-shadow(0 0 2px white); clip-path: circle(50%); }
+        """);
+    var resources = new Dictionary<string, byte[]>
+    {
+        ["images/pixel.png"] = asset,
+        ["images/shape.svg"] = """<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1Z"/></svg>"""u8.ToArray(),
+        ["fonts/demo.woff2"] = "wOF2"u8.ToArray(),
+        ["css/theme.css"] = """
+            @import "tokens/nested.css";
+            @font-face { font-family: Local; src: url(../fonts/demo.woff2); }
+            .frame { background-image: u\72l(../images/pixel.png); }
+            """u8.ToArray(),
+        ["css/tokens/nested.css"] = ".frame { color: var(--accent, white); }"u8.ToArray()
+    };
+    var modernProject = server.Projects.Create("HTML5", server.Projects.Default(24) with { Template = modern, Assets = resources });
+    var modernZip = Path.Combine(profile, "html5.zip");
+    server.Projects.Export(modernProject.Id, modernZip);
+    var warnings = new List<string>();
+    var modernImport = server.Projects.Import(modernZip, null, warnings);
+    var importedModern = server.Projects.Get(modernImport.Id);
+    Check(importedModern.Template == modern && warnings.Count == 0 &&
+        resources.All(pair => importedModern.Assets[pair.Key].SequenceEqual(pair.Value)),
+        "HTML5, SVG, CSS moderno e assets preservados na reimportação");
+    var missing = new List<string>();
+    ChatTemplates.Validate(modern with { Css = "@import 'assets/missing.css'; .x { future-prop: 1; }" },
+        new(), assets: resources, warnings: missing);
+    Check(missing.Count == 1 && missing[0].Contains("assets/missing.css"), "recurso ausente como aviso");
+
+    void UnsafeTemplate(ChatTemplate template, string file)
+    {
+        try { ChatTemplates.Validate(template, new()); }
+        catch (BridgeException error)
+        {
+            Check(System.Text.RegularExpressions.Regex.IsMatch(error.Message, $@"{file}:\d+:\d+"), "erro identifica arquivo, linha e coluna");
+            return;
+        }
+        throw new Exception("Template inseguro aceito.");
+    }
+    foreach (var html in new[]
+    {
+        """<main id="messages"></main><script>alert(1)</script>""",
+        """<main id="messages"></main><img src="x" onerror="alert(1)">""",
+        """<main id="messages"></main><svg><foreignObject><div>bad</div></foreignObject></svg>""",
+        """<main id="messages"></main><svg><use href="https://example.com/icon.svg#x"></use></svg>""",
+        """<main id="messages"></main><img src="java&#x73;cript:alert(1)">""",
+        """<main id="messages"></main><img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cscript%2F%3E%3C%2Fsvg%3E">"""
+    }) UnsafeTemplate(modern with { Layout = html }, "layout.html");
+
+    foreach (var css in new[]
+    {
+        "@import/**/'https://example.com/x.css';",
+        """.x { background-image: \75rl("\66ile:///private.txt"); }""",
+        """.x { background-image: image-set("https://example.com/file.png" 1x); }""",
+        """.x { background: url(assets/../../outside.png); }""",
+        """.x { background: url(data:text/html;base64,QQ==); }"""
+    }) UnsafeTemplate(modern with { Css = css }, "style.css");
+
+    using (var malicious = System.IO.Compression.ZipFile.Open(modernZip, System.IO.Compression.ZipArchiveMode.Update))
+        malicious.CreateEntry("assets/../../escape.svg");
+    try { server.Projects.Import(modernZip, null); throw new Exception("Zip Slip aceito."); }
+    catch (BridgeException) { }
     await server.StartAsync();
     var origin = "http://127.0.0.1:" + port;
     using var http = new HttpClient();
     Check((await http.GetAsync(origin + "/overlays/music")).IsSuccessStatusCode, "rota padrão de música");
     Check((await http.GetAsync(origin + "/overlays/chat/" + originalChat.Id.ToString("N"))).IsSuccessStatusCode, "rota de chat existente");
+    var modernUrl = origin + "/overlays/chat/" + modernImport.Id.ToString("N");
+    var modernPage = await http.GetAsync(modernUrl);
+    var policy = modernPage.Headers.GetValues("Content-Security-Policy").Single();
+    Check(modernPage.IsSuccessStatusCode && policy.Contains("data:") &&
+        policy.Contains(modernUrl + "/assets/") && policy.Contains("form-action 'none'") &&
+        policy.Contains("/overlays/chat-template.js"), "CSP limita recursos à rota e scripts ao renderizador");
+    Check((await http.GetAsync(modernUrl + "/assets/css/tokens/nested.css")).IsSuccessStatusCode, "CSS aninhado publicado");
+    var servedSvg = await http.GetAsync(modernUrl + "/assets/images/shape.svg");
+    Check(servedSvg.IsSuccessStatusCode && servedSvg.Headers.GetValues("Content-Security-Policy").Single().Contains("sandbox"),
+        "SVG recebido com política isolada");
     var musicGallery = origin + "/overlays/music/gallery/" + project.Id.ToString("N");
     var chatGallery = origin + "/overlays/chat/gallery/" + Guid.Empty.ToString("N");
     using var galleryMusic = JsonDocument.Parse(await http.GetStringAsync(musicGallery + "/template.json"));
@@ -356,6 +480,12 @@ sealed class FakeProvider : IMusicProvider
         Changed?.Invoke(State);
     }
     public void End(string id) => TrackEnded?.Invoke(id);
+    public void FinishVisibleTrack(string id)
+    {
+        State = State with { IsPlaying = false, IsEnded = true };
+        Changed?.Invoke(State);
+        End(id);
+    }
     public Task OpenTrackAsync(string id) { Opened = id; return Task.CompletedTask; }
     public Task CloseRequestAsync(bool advance = false)
     {

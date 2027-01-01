@@ -8,6 +8,7 @@ namespace StreamBridge.Desktop.Bridge;
 internal sealed class WebViewBridge : IDisposable
 {
     private const int MaxMessageLength = 64 * 1024;
+    private const int MaxEditorMessageLength = 4 * 1024 * 1024;
     private static readonly JsonElement EmptyParameters = JsonSerializer.SerializeToElement(new { });
     private readonly Control owner;
     private readonly CoreWebView2 webView;
@@ -59,7 +60,7 @@ internal sealed class WebViewBridge : IDisposable
 
     private async Task<string?> DispatchAsync(string json)
     {
-        if (json.Length > MaxMessageLength)
+        if (json.Length > MaxEditorMessageLength)
         {
             DiagnosticLog.Record(DiagnosticEvent.Bridge_Rejected);
             return null;
@@ -80,6 +81,11 @@ internal sealed class WebViewBridge : IDisposable
             var method = ReadString(request, "method");
             if (string.IsNullOrWhiteSpace(method) || method.Length > 100)
                 throw new BridgeException("INVALID_REQUEST", "Informe um método válido.");
+
+            if (json.Length > MaxMessageLength && method is not (
+                "overlay.chat.editor.validate" or "overlay.chat.editor.save" or
+                "overlay.music.editor.validate" or "overlay.music.editor.save"))
+                throw new BridgeException("REQUEST_TOO_LARGE", "A solicitação excede o tamanho permitido.");
 
             var parameters = request.TryGetProperty("params", out var supplied) ? supplied : EmptyParameters;
             if (parameters.ValueKind != JsonValueKind.Object)

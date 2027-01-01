@@ -64,6 +64,34 @@ internal sealed class OAuthSessions
         });
         methods.Register("auth.connect", async (p, token) => JsonSerializer.SerializeToElement(await Connect(Name(p), token), Json));
         methods.Register("auth.disconnect", async (p, token) => JsonSerializer.SerializeToElement(await Disconnect(Name(p), token), Json));
+        methods.Register("rewards.kick.inspectRedemptions", async (p, cancellation) =>
+        {
+            if (p.EnumerateObject().Count() != 1 || !p.TryGetProperty("status", out var value) ||
+                value.ValueKind != JsonValueKind.String || value.GetString() is not ("pending" or "accepted" or "rejected"))
+                throw new BridgeException("INVALID_PARAMS", "Selecione um estado de resgate válido.");
+
+            var slot = slots["kick"];
+            await Maintain(slot, cancellation).ConfigureAwait(false);
+            if (slot.Provider is not { } provider || slot.Tokens is not { } session ||
+                slot.Status.State is not ("connected" or "limited") || slot.Status.Account is not { } account)
+                throw new BridgeException("KICK_AUTH_REQUIRED", "Conecte a conta da Kick em Conexões.");
+            if (!account.Scopes.Contains("channel:rewards:read", StringComparer.Ordinal))
+                throw new BridgeException("KICK_SCOPE_REQUIRED", "Reautorize a Kick com a permissão de leitura de recompensas.");
+
+            try
+            {
+                return await provider.GetKickRedemptions(session, value.GetString()!, cancellation).ConfigureAwait(false);
+            }
+            catch (HttpRequestException error) when (error.StatusCode is { } status)
+            {
+                throw new BridgeException("KICK_API_HTTP", $"A API oficial da Kick respondeu HTTP {(int)status}.");
+            }
+            catch (Exception error) when (!cancellation.IsCancellationRequested &&
+                (IsExpected(error) || error is OperationCanceledException))
+            {
+                throw new BridgeException("KICK_API_UNAVAILABLE", "Não foi possível ler a resposta da API oficial da Kick.");
+            }
+        });
         methods.Register("auth.cancel", (p, _) =>
         {
             var name = Name(p);

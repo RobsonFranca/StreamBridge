@@ -242,9 +242,12 @@ internal sealed partial class MusicRequests : IDisposable
         }
         if (data.Tracks.Any(b => b.Key == id)) throw Invalid("Música bloqueada.");
         if (settings.QueueLimit > 0 && requests.Length >= settings.QueueLimit) throw Invalid("Limite da fila atingido.");
-        if ((settings.NoDuplicates && requests.Any(r => r.TrackId == id)) || (settings.NoCurrent && music.State.Track?.Id == id) ||
-            (settings.NoRepeats && session.History.Any(r => r.TrackId == id && r.Status is "played" or "track-ended")))
-            throw Invalid("Música duplicada.");
+        if (settings.NoDuplicates && requests.Any(r => r.TrackId == id))
+            throw Invalid("Essa música já está na fila ou aguardando aprovação nesta sessão.");
+        if (settings.NoCurrent && music.State is { IsConnected: true, IsEnded: false, Track.Id: var currentId } && currentId == id)
+            throw Invalid("Essa música já está na faixa atual do player.");
+        if (settings.NoRepeats && session.History.Any(r => r.TrackId == id && r.Status is "played" or "track-ended"))
+            throw Invalid("Essa música já foi reproduzida nesta sessão.");
         var trusted = user is not null && ((settings.AutoApproveModerators &&
             roles?.Any(role => role is "broadcaster" or "moderator") == true) ||
             settings.AutoApproveUsers?.Contains(Key(user)) == true);

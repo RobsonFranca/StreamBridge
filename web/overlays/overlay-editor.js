@@ -18,7 +18,7 @@ function mountOverlayEditor(container, opened, { closed, saved }) {
       <div class="editor-files">
         <div data-page="layout"></div><div data-page="message" hidden></div><div data-page="css" hidden></div>
         <div data-page="assets" hidden>
-          <button class="secondary" type="button" data-add-asset>Importar imagem ou fonte</button>
+          <button class="secondary" type="button" data-add-asset>Importar recurso</button>
           <ul class="editor-assets" data-assets></ul>
         </div>
         <div data-page="settings" class="editor-preferences" hidden>
@@ -35,7 +35,7 @@ function mountOverlayEditor(container, opened, { closed, saved }) {
             <dt><code>isBroadcaster, isModerator, isSubscriber, isVip, isFounder, isOg</code></dt><dd>Condições para funções confirmadas pela plataforma.</dd>
           </dl>
           <p>Use fragmentos HTML com tags fechadas, incluindo <code>&lt;img /&gt;</code> e <code>&lt;br /&gt;</code>. O layout exige um único <code>id="messages"</code>.</p>
-          <p>Use somente <code>./assets/nome.ext</code> para imagens e fontes. Fragmentos como <code>{{message}}</code> entram no conteúdo, e <code>{{platform}}</code> pode ser usado nas classes.</p>
+          <p>Use <code>./assets/nome.ext</code> para imagens, fontes e folhas de estilo locais. Fragmentos como <code>{{message}}</code> entram no conteúdo, e <code>{{platform}}</code> pode ser usado nas classes.</p>
           <p>Atalhos: Tab para indentar, Shift+Tab para recuar e Ctrl+S para salvar.</p>
         </div>
       </div>
@@ -193,16 +193,14 @@ function mountOverlayEditor(container, opened, { closed, saved }) {
   }
 
   function parameters() {
-    const originalCss = editors.css.value;
-    const css = originalCss.replace(/^\s*CSS[\t ]*\r?\n/i, "");
-    const localCss = css.replace(/^[\t ]*@import\s+url\(\s*(['"])https:\/\/fonts\.googleapis\.com\/css2?\?[^'"\r\n]+\1\s*\)\s*;[\t ]*\r?\n?/gim, "");
-    return {
-      input: { draft: token, template: { layout: editors.layout.value, message: editors.message?.value ?? "", css: localCss },
-        overrides: music ? { music: preferences.read() } : preferences.read() },
-      removedGoogleFonts: css !== localCss,
-      normalizedCss: originalCss !== localCss
-    };
+    return { draft: token, template: { layout: editors.layout.value, message: editors.message?.value ?? "", css: editors.css.value },
+      overrides: music ? { music: preferences.read() } : preferences.read() };
   }
+
+  function showWarnings(warnings, status = "") {
+    setStatus([status, ...(warnings ?? []).map(warning => "Aviso: " + warning)].filter(Boolean).join(" "));
+  }
+
   function changed() {
     dirty = true;
     reportDirty();
@@ -212,10 +210,10 @@ function mountOverlayEditor(container, opened, { closed, saved }) {
       inFlight = inFlight.then(async () => {
         if (version !== generation || !dialog.open || saving) return;
         try {
-          const { input, removedGoogleFonts } = parameters();
-          await bridge.invoke(prefix + "editor.validate", input);
+          const input = parameters();
+          const result = await bridge.invoke(prefix + "editor.validate", input);
           if (version === generation) {
-            setStatus(removedGoogleFonts ? "A prévia usa as fontes de reserva. A importação do Google Fonts será removida ao salvar." : "");
+            showWarnings(result.warnings);
             preview("refresh");
           }
         } catch (error) { if (version === generation) setStatus(error.message, true); }
@@ -230,12 +228,12 @@ function mountOverlayEditor(container, opened, { closed, saved }) {
       const item = document.createElement("li");
       const label = document.createElement("code");
       label.textContent = "./assets/" + name;
-      if (opened.previewUrl && /\.(png|jpe?g|webp|gif)$/.test(name)) {
+      if (opened.previewUrl && /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(name)) {
         const image = document.createElement("img");
         image.src = opened.previewUrl + "/assets/" + name;
         image.alt = name;
         item.append(image);
-      } else if (opened.previewUrl) {
+      } else if (opened.previewUrl && /\.(woff2?|ttf|otf)$/i.test(name)) {
         const font = document.createElement("button");
         font.type = "button";
         font.className = "secondary";
@@ -281,18 +279,15 @@ function mountOverlayEditor(container, opened, { closed, saved }) {
     const version = ++generation;
     setStatus("Salvando…");
     try {
-      const { input, removedGoogleFonts, normalizedCss } = parameters();
+      const input = parameters();
       await inFlight;
-      await bridge.invoke(prefix + "editor.save", input, { timeoutMs: 10000 });
+      const result = await bridge.invoke(prefix + "editor.save", input, { timeoutMs: 10000 });
       saved?.();
       if (version === generation) {
-        if (normalizedCss) editors.css.set(input.template.css);
         dirty = false;
         reportDirty();
         preview("refresh");
-        setStatus(removedGoogleFonts
-          ? "Overlay salvo. A importação do Google Fonts foi removida. Use Assets para adicionar os arquivos das fontes."
-          : "Overlay salvo. As fontes no OBS recebem a atualização.");
+        showWarnings(result.warnings, "Overlay salvo. As fontes no OBS recebem a atualização.");
       }
     } catch (error) {
       const invalidTab = templateStatus(error);

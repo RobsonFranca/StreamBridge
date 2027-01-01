@@ -152,7 +152,7 @@
   }
 
   async function previewFont(name) {
-    if (!/^[a-z0-9_-]{1,64}\.(woff2?|ttf|otf)$/.test(name)) return;
+    if (!/^(?:[a-z0-9_-]{1,64}\/)*[a-z0-9_-]{1,64}\.(woff2?|ttf|otf)$/i.test(name)) return;
     const sample = textElement("p", "Aa Bb Cc 0123 — Prévia da fonte", "asset-font-preview");
     assetPreview?.remove();
     assetPreview = sample;

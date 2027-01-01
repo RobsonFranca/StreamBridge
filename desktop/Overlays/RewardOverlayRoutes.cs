@@ -44,7 +44,7 @@ internal static class RewardOverlayRoutes
                 cost = item.Event.Cost, userInput = item.Event.UserInput, volume = actions.GlobalVolume
             }, OverlayJson.Options) : Results.NotFound());
         app.MapGet(Root + "/action/{run:guid}/style.css", (Guid run) =>
-            actions.GetRun(run) is { } item ? Results.Text(item.Effect.Css, "text/css; charset=utf-8") : Results.NotFound());
+            actions.GetRun(run) is { } item ? Results.Text(item.Effect.Text is null ? item.Effect.Css : "", "text/css; charset=utf-8") : Results.NotFound());
         app.MapGet(Root + "/action/{run:guid}/assets/{name}", (HttpContext context, Guid run, string name) =>
         {
             if (actions.AssetForRun(run, name) is not { } asset) return Results.NotFound();

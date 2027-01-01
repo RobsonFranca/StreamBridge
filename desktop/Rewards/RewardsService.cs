@@ -59,6 +59,33 @@ internal sealed class RewardsService(string profile)
             finally { gate.Release(); }
         });
 
+    internal async Task<Reward?> ResolveKickTitle(string channel, string title, CancellationToken cancellation)
+    {
+        var file = Path.Combine(profile, "rewards", "kick.json");
+        var gate = gates["kick"];
+        await gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            var snapshot = ReadCache(file, "kick", channel);
+            if (snapshot is null || DateTimeOffset.UtcNow - snapshot.UpdatedAt > TimeSpan.FromMinutes(2))
+            {
+                snapshot = await RewardSources.Fetch("kick", channel, cancellation).ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
+                WriteCache(file, snapshot);
+            }
+
+            var matches = snapshot.Rewards.Where(reward => reward.Title == title).Take(2).ToArray();
+            return matches is [{ Id.Length: > 0 } match] ? match : null;
+        }
+        catch (Exception error) when (!cancellation.IsCancellationRequested &&
+            error is HttpRequestException or IOException or InvalidDataException or JsonException or OperationCanceledException)
+        {
+            return null;
+        }
+        finally { gate.Release(); }
+    }
+
+
     private static JsonElement Reply(RewardSnapshot? snapshot, string? source, string? error = null) =>
         JsonSerializer.SerializeToElement(new { snapshot, source, error }, Json);
 

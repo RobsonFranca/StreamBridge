@@ -91,6 +91,24 @@ internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
         return complete;
     }
 
+    internal async Task<JsonElement> GetKickRedemptions(OAuthTokens session, string status, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        using var response = await Get("https://api.kick.com/public/v1/channels/rewards/redemptions?status=" +
+            Uri.EscapeDataString(status), session, timeout.Token).ConfigureAwait(false);
+        // Never let a response echo credentials from the current OAuth session into WebView2.
+        var json = response.RootElement.GetRawText();
+        foreach (var secret in new[] { session.AccessToken, session.RefreshToken, config.ClientSecret })
+        {
+            if (!string.IsNullOrEmpty(secret))
+                json = json.Replace(JsonSerializer.Serialize(secret)[1..^1], "[oculto]", StringComparison.Ordinal)
+                    .Replace(secret, "[oculto]", StringComparison.Ordinal);
+        }
+        using var sanitized = JsonDocument.Parse(json);
+        return sanitized.RootElement.Clone();
+    }
+
     private async Task<JsonDocument> Get(string url, OAuthTokens session, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);

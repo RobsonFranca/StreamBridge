@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
-using System.Xml;
-using System.Xml.Linq;
+using AngleSharp.Dom;
 using StreamBridge.Desktop.Bridge;
 
 namespace StreamBridge.Desktop.Overlays;
@@ -36,10 +35,6 @@ internal static partial class ChatTemplates
         .author.twitch { color: #bd94ff; }
         .author.kick { color: #53fc18; }
         """);
-    private static readonly HashSet<string> Elements = [
-        "div", "section", "article", "header", "footer", "main", "aside", "span", "p", "strong", "b", "em", "i",
-        "small", "h1", "h2", "h3", "ul", "ol", "li", "br", "hr", "img", "time", "figure", "figcaption", "mark"
-    ];
     private static readonly HashSet<string> Variables = [
         "username", "userId", "userColor", "message", "messageText", "messageId", "platform", "platformIcon", "badges",
         "timestamp", "isBroadcaster", "isModerator", "isSubscriber", "isVip", "isFounder", "isOg", "roles", "reply"
@@ -47,104 +42,85 @@ internal static partial class ChatTemplates
     private static readonly HashSet<string> Fragments = ["message", "platformIcon", "badges", "reply"];
     private static readonly HashSet<string> AttributeVariables = ["platform", "userColor", "roles"];
 
-    public static void Validate(ChatTemplate template, ChatOverrides overrides, bool music = false)
+    internal const int MaxTemplateLength = 512 * 1024;
+
+    public static void Validate(ChatTemplate template, ChatOverrides overrides, bool music = false,
+        IReadOnlyDictionary<string, byte[]>? assets = null, List<string>? warnings = null)
     {
         if (!overrides.Apply(new()).IsValid || template.Layout is null || template.Message is null ||
-            template.Css is null || template.Layout.Length + template.Message.Length + template.Css.Length > 24000)
-            throw OverlayJson.Invalid("Configuração inválida ou template acima de 24 mil caracteres.");
+            template.Css is null || template.Layout.Length + template.Message.Length + template.Css.Length > MaxTemplateLength)
+            throw OverlayJson.Invalid("Configuração inválida ou template acima de 512 mil caracteres.");
         if (music && (template.Message.Length != 0 || overrides.Music?.IsValid == false))
             throw OverlayJson.Invalid("Template ou configurações de música inválidos.");
-        ValidateSection("LAYOUT", "Layout HTML", () => ValidateHtml(template.Layout, layout: !music, music));
-        if (!music) ValidateSection("MESSAGE", "Mensagem HTML", () => ValidateHtml(template.Message, layout: false));
-        ValidateSection("CSS", "CSS", () => ValidateCss(template.Css));
+        void Reference(string name, string file, int index)
+        {
+            if (assets is null || assets.ContainsKey(name) || warnings is not { Count: < 20 }) return;
+            var code = file switch
+            {
+                "layout.html" => template.Layout,
+                "message.html" => template.Message,
+                "style.css" => template.Css,
+                _ => OverlayAssetFiles.Utf8.GetString(assets[file[7..]])
+            };
+            var message = $"{OverlayMarkup.Location(file, code, index)} — Recurso ausente: assets/{name}.";
+            if (!warnings.Contains(message)) warnings.Add(message);
+        }
+        ValidateSection("LAYOUT", () => ValidateHtml(template.Layout, "layout.html", !music, music, Reference));
+        if (!music) ValidateSection("MESSAGE", () => ValidateHtml(template.Message, "message.html", false, false, Reference));
+        ValidateSection("CSS", () => OverlayCss.Validate(template.Css, "style.css", Reference));
+        if (assets is not null && warnings is not null)
+            foreach (var (name, data) in assets) OverlayAssetFiles.Validate(name, data, reference: Reference);
     }
 
-    private static void ValidateSection(string code, string label, Action validate)
+    private static void ValidateSection(string code, Action validate)
     {
         try { validate(); }
         catch (BridgeException error)
         {
-            throw new BridgeException("INVALID_TEMPLATE_" + code, $"{label}: {error.Message}");
+            throw new BridgeException("INVALID_TEMPLATE_" + code, error.Message);
         }
     }
 
-    private static void ValidateCss(string source)
+    private static void ValidateHtml(string source, string file, bool layout, bool music,
+        Action<string, string, int> reference)
     {
-        var css = Regex.Replace(source, @"/\*[\s\S]*?\*/", "");
-        if (css.Contains('\\') || UnsafeCss().IsMatch(css))
-            throw OverlayJson.Invalid("Use somente CSS local, sem @import, escapes ou recursos externos.");
-        var remaining = CssUrl().Replace(css, match =>
-        {
-            var url = match.Groups[1].Value.Trim().Trim('\'', '"');
-            if (!url.StartsWith("./assets/", StringComparison.Ordinal) || !OverlayAssetFiles.IsValidName(url[9..]))
-                throw OverlayJson.Invalid("URLs no CSS devem apontar para ./assets/nome.ext.");
-            return "";
-        });
-        if (Regex.IsMatch(remaining, @"\burl\s*\(", RegexOptions.IgnoreCase))
-            throw OverlayJson.Invalid("URL inválida no CSS.");
-    }
-
-    private static void ValidateHtml(string source, bool layout, bool music = false)
-    {
-        XElement root;
-        try
-        {
-            using var reader = XmlReader.Create(new StringReader("<root>" + source + "</root>"),
-                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-            root = XElement.Load(reader, LoadOptions.PreserveWhitespace);
-        }
-        catch (XmlException error)
-        {
-            throw OverlayJson.Invalid($"HTML inválido na linha {error.LineNumber}. Feche todas as tags; use <img /> e <br />.");
-        }
-
-        if (root.DescendantNodes().Any(node => node is not (XElement or XText or XComment) || node is XCData))
-            throw OverlayJson.Invalid("O template contém um elemento não permitido.");
+        var roots = OverlayMarkup.Parse(source);
         var containers = 0;
-        var conditions = new Stack<XElement>();
-        foreach (var node in root.DescendantNodes())
+        var conditions = new Stack<INode>();
+        void Tokens(string value, INode owner, string? attribute = null)
         {
-            if (node is XElement element)
+            var position = (owner as IElement)?.SourceReference?.Position.Index ?? 0;
+            try
             {
-                if (element.Name.Namespace != XNamespace.None || !Elements.Contains(element.Name.LocalName))
-                    throw OverlayJson.Invalid($"A tag <{element.Name.LocalName}> não é permitida.");
-                foreach (var attribute in element.Attributes())
-                {
-                    var name = attribute.Name.LocalName;
-                    if (attribute.Name.Namespace != XNamespace.None || attribute.IsNamespaceDeclaration ||
-                        name is not ("id" or "class" or "title" or "aria-label" or "alt" or "src" or "style"))
-                        throw OverlayJson.Invalid($"O atributo {name} não é permitido.");
-                    if (name == "id" && attribute.Value == "messages")
-                    {
-                        if (element.Name.LocalName is "img" or "br" or "hr")
-                            throw OverlayJson.Invalid("O container #messages precisa aceitar elementos filhos.");
-                        containers++;
-                    }
-                    if (name == "src" && !(music && element.Name.LocalName == "img" &&
-                        attribute.Value is "{{artworkUrl}}" or "{{nextArtworkUrl}}") && (element.Name.LocalName != "img" ||
-                        !attribute.Value.StartsWith("./assets/", StringComparison.Ordinal) ||
-                        !OverlayAssetFiles.IsValidName(attribute.Value[9..]) ||
-                        OverlayAssetFiles.ContentType(attribute.Value[9..])?.StartsWith("image/") != true))
-                        throw OverlayJson.Invalid("Imagens do template devem apontar para ./assets/nome.ext.");
-                    if (layout && attribute.Value.Contains("{{"))
-                        throw OverlayJson.Invalid("Variáveis são permitidas no template de mensagem.");
-                    ValidateTokens(attribute.Value, new Stack<XElement>(), element, attribute: name, music);
-                    if (name == "style") ValidateCss(Token().Replace(attribute.Value, ""));
-                }
-            }
-            else if (node is XText text)
-            {
-                if (layout && text.Value.Contains("{{"))
+                if (layout && value.Contains("{{"))
                     throw OverlayJson.Invalid("Variáveis são permitidas no template de mensagem.");
-                ValidateTokens(text.Value, conditions, text.Parent!, music: music);
+                ValidateTokens(value, attribute is null ? conditions : new Stack<INode>(), owner, attribute, music);
             }
+            catch (BridgeException error) { throw OverlayMarkup.Error(file, source, position, error.Message); }
         }
-        if (conditions.Count > 0 || (layout ? containers != 1 : containers != 0))
-            throw OverlayJson.Invalid("O layout precisa de exatamente um #messages, e todas as condições precisam ser fechadas.");
-        if (!layout && !root.Elements().Any()) throw OverlayJson.Invalid("A mensagem precisa de um elemento HTML.");
+        OverlayMarkup.Walk(roots, element =>
+        {
+            OverlayMarkup.CheckElement(element, file, source, reference, music);
+            if (element.Id == "messages")
+            {
+                if (element.NamespaceUri != OverlayMarkup.Html || OverlayMarkup.VoidTags.Contains(element.LocalName) ||
+                    element.LocalName == "style")
+                    throw OverlayMarkup.Error(file, source, element.SourceReference?.Position.Index ?? 0,
+                        "O container #messages precisa aceitar elementos filhos do HTML.");
+                containers++;
+            }
+            foreach (var attribute in element.Attributes)
+                Tokens(attribute.Value, element, attribute.Name);
+        }, text => Tokens(text.Data, text.Parent ?? text));
+        if (conditions.Count > 0)
+            throw OverlayMarkup.Error(file, source, source.Length, "Há uma condição de template sem fechamento.");
+        if (layout ? containers != 1 : containers != 0)
+            throw OverlayMarkup.Error(file, source, 0, "Apenas o layout de chat deve conter exatamente um #messages.");
+        if (!layout && !roots.OfType<IElement>().Any())
+            throw OverlayMarkup.Error(file, source, 0, "O template precisa conter um elemento HTML.");
     }
 
-    private static void ValidateTokens(string source, Stack<XElement> stack, XElement owner, string? attribute = null, bool music = false)
+    private static void ValidateTokens(string source, Stack<INode> stack, INode owner, string? attribute = null, bool music = false)
     {
         var variables = music ? MusicTemplates.Variables : Variables;
         var remainder = Token().Replace(source, match =>
@@ -158,9 +134,11 @@ internal static partial class ChatTemplates
                 ? attribute switch {
                     "style" => token != "progress", "src" => token is not ("artworkUrl" or "nextArtworkUrl"),
                     "class" => token is not ("provider" or "requestedPlatform" or "nextRequestedPlatform"),
-                    null or "title" or "alt" or "aria-label" => false, _ => true
+                    null or "title" or "alt" => false,
+                    _ => !(attribute.StartsWith("data-") || attribute.StartsWith("aria-"))
                 }
-                : attribute == "style" ? token != "userColor" : attribute is not null && !AttributeVariables.Contains(token)))
+                : attribute == "style" ? token != "userColor" : attribute is not null && !AttributeVariables.Contains(token) &&
+                    !((attribute.StartsWith("data-") || attribute.StartsWith("aria-")) && !Fragments.Contains(token))))
                 throw OverlayJson.Invalid($"Variável ou condição inválida: {token}");
             return "";
         });
@@ -169,7 +147,4 @@ internal static partial class ChatTemplates
     }
 
     [GeneratedRegex(@"\{\{([^{}]+)\}\}")] private static partial Regex Token();
-    [GeneratedRegex(@"\burl\s*\(([^)]*)\)", RegexOptions.IgnoreCase)] private static partial Regex CssUrl();
-    [GeneratedRegex(@"@\s*import|image-set\s*\(|(?:https?|data|javascript|file|blob)\s*:|/\*", RegexOptions.IgnoreCase)]
-    private static partial Regex UnsafeCss();
 }

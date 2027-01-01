@@ -338,11 +338,11 @@ internal sealed class OverlayServer : IAsyncDisposable
                 context.Request.Path.StartsWithSegments("/overlays/chat/gallery") ||
                 context.Request.Path.StartsWithSegments("/overlays/music/gallery")
                 ? "https://streambridge.example" : "'none'";
-            context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-                $"connect-src 'self' ws://127.0.0.1:{port}; img-src 'self' https://static-cdn.jtvnw.net https://cdn.betterttv.net " +
+            context.Response.Headers.ContentSecurityPolicy = $"default-src 'none'; script-src {Origin(port)}/overlays/chat-template.js {Origin(port)}/overlays/chat.js {Origin(port)}/overlays/music.js; style-src 'self' 'unsafe-inline'; " +
+                $"connect-src 'self' ws://127.0.0.1:{port}; img-src 'self' data: https://static-cdn.jtvnw.net https://cdn.betterttv.net " +
                 $"https://files.kick.com https://cdn.kick.com https://images.kick.com https://assets.twitch.tv https://static.kick.com https://ext.cdn.kick.com " +
                 $"https://i.ytimg.com https://yt3.ggpht.com https://*.googleusercontent.com; " +
-                $"font-src 'self'; frame-ancestors {ancestors}; base-uri 'none'";
+                $"font-src 'self' data:; frame-ancestors {ancestors}; base-uri 'none'; form-action 'none'; object-src 'none'";
             await next(context);
         });
         app.UseWebSockets(new WebSocketOptions { AllowedOrigins = { Origin(port) }, KeepAliveInterval = TimeSpan.FromSeconds(20) });
@@ -378,8 +378,26 @@ internal sealed class OverlayServer : IAsyncDisposable
         bool Exists(Guid id) => SystemCard(id) || (draft ? store.Draft(id) is not null : store.Find(id) is not null);
         ChatTemplate? Template(Guid id) => SystemCard(id) ? store.Default(Settings().FontSize).Template :
             draft ? store.Draft(id)?.Template : store.Template(id);
-        app.MapGet(route, (Guid id) => Exists(id)
-            ? Results.File(Path.Combine(directory, music ? "music.html" : "index.html"), "text/html; charset=utf-8") : Results.NotFound());
+        app.MapGet(route, (HttpContext context, Guid id) =>
+        {
+            if (!Exists(id)) return Results.NotFound();
+            var project = context.Request.Path.Value!;
+            if (!project.EndsWith('/'))
+                return Results.Redirect(project + "/" + context.Request.QueryString);
+            project = project.TrimEnd('/');
+            var origin = Origin(context.Request.Host.Port!.Value);
+            var baseUrl = origin + project + "/";
+            var policy = context.Response.Headers.ContentSecurityPolicy.ToString()
+                .Replace("base-uri 'none'", $"base-uri {baseUrl}", StringComparison.Ordinal)
+                .Replace("style-src 'self'", $"style-src {origin}/overlays/chat.css {baseUrl}style.css {baseUrl}assets/", StringComparison.Ordinal)
+                .Replace("img-src 'self'", $"img-src {baseUrl}assets/", StringComparison.Ordinal)
+                .Replace("font-src 'self'", $"font-src {baseUrl}assets/", StringComparison.Ordinal);
+            context.Response.Headers.ContentSecurityPolicy = policy;
+            var html = File.ReadAllText(Path.Combine(directory, music ? "music.html" : "index.html"));
+            return Results.Text(html.Replace("</head>",
+                $"<base href=\"{System.Text.Encodings.Web.HtmlEncoder.Default.Encode(baseUrl)}\"></head>",
+                StringComparison.Ordinal), "text/html; charset=utf-8");
+        });
         app.MapGet(route + "/template.json", (Guid id) =>
         {
             if (draft)
@@ -409,8 +427,21 @@ internal sealed class OverlayServer : IAsyncDisposable
         });
         app.MapGet(route + "/style.css", (Guid id) => Template(id) is { } template
             ? Results.Text(template.Css, "text/css; charset=utf-8") : Results.NotFound());
-        app.MapGet(route + "/assets/{name}", (Guid id, string name) => store.Asset(id, name, draft) is { } bytes
-            ? Results.File(bytes, OverlayAssetFiles.ContentType(name)) : Results.NotFound());
+        app.MapGet(route + "/assets/{**name}", (HttpContext context, Guid id, string name) =>
+        {
+            if (store.Asset(id, name, draft) is not { } bytes) return Results.NotFound();
+            var type = OverlayAssetFiles.ContentType(name);
+            if (type == "image/svg+xml")
+            {
+                var path = context.Request.Path.Value!;
+                var assets = path[..(path.IndexOf("/assets/", StringComparison.Ordinal) + 8)];
+                var scope = Origin(context.Request.Host.Port!.Value) + assets;
+                context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; script-src 'none'; " +
+                    $"img-src {scope} data:; style-src 'unsafe-inline' {scope}; font-src {scope} data:; " +
+                    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+            }
+            return Results.File(bytes, type);
+        });
     }
 
     private void MapAsset(WebApplication app, string route, string file, string type) =>

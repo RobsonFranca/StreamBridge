@@ -29,7 +29,7 @@
     autoPlay: "Intercalar pedidos com a fila original",
     autoApprove: "Aprovação automática", autoApproveModerators: "Aprovar streamer e mods automaticamente",
     noDuplicates: "Impedir duplicados na fila",
-    noCurrent: "Impedir repetir a faixa atual", noRepeats: "Impedir repetir faixas já pedidas e reproduzidas",
+    noCurrent: "Impedir repetir a faixa atual", noRepeats: "Impedir repetir faixas já reproduzidas nesta sessão",
     twitch: "Aceitar Twitch", kick: "Aceitar Kick", manual: "Aceitar adição manual",
     clearOnEnd: "Limpar fila ao encerrar", keepHistory: "Guardar histórico ao encerrar"
   };
@@ -109,6 +109,13 @@
   async function refresh() {
     const next = await run("requests.list");
     if (!next) return;
+    if (next.current?.id !== data?.current?.id && next.current) {
+      historyId = null;
+      historyFilter = "";
+      past = [];
+      ++historyVersion;
+      loadedHistoryId = null;
+    }
     if (tab === "history") loadedHistoryId = null;
     data = next; render();
   }
@@ -281,6 +288,7 @@
       const select = document.createElement("select");
       select.setAttribute("aria-label", "Sessão do histórico");
       select.replaceChildren(...data.sessions.map(s => new Option(s.name || date(s.startedAt), s.id)));
+      if (historyId && !data.sessions.some(session => session.id === historyId)) historyId = null;
       select.value = historyId ?? current?.id ?? data.sessions[0]?.id ?? "";
       select.onchange = () => { historyId = select.value; render(); };
       controls.append(select);

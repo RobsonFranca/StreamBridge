@@ -111,21 +111,23 @@ internal static class OverlayBridgeMethods
         methods.Register(prefix + "editor.validate", (p, _) => Run(() =>
         {
             var input = Read<Edit>(p);
-            store.UpdateDraft(input.Draft, input.Template, input.Overrides, save: false);
-            return new { valid = true };
+            var warnings = new List<string>();
+            store.UpdateDraft(input.Draft, input.Template, input.Overrides, save: false, warnings);
+            return new { valid = true, warnings };
         }));
         methods.Register(prefix + "editor.save", (p, _) => Run(() =>
         {
             var input = Read<Edit>(p);
-            var saved = store.UpdateDraft(input.Draft, input.Template, input.Overrides, save: true);
+            var warnings = new List<string>();
+            var saved = store.UpdateDraft(input.Draft, input.Template, input.Overrides, save: true, warnings);
             server.NotifyProject(category, saved.Metadata.Id);
-            return saved.Metadata;
+            return new { metadata = saved.Metadata, warnings };
         }));
         methods.Register(prefix + "asset.add", (p, _) => Run(() =>
         {
             var token = Read<Token>(p).Draft;
             if (store.Draft(token) is null) throw OverlayJson.Invalid("Editor expirado.");
-            using var dialog = new OpenFileDialog { Filter = "Imagens e fontes|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.woff;*.woff2;*.ttf;*.otf" };
+            using var dialog = new OpenFileDialog { Filter = "Imagens, fontes e CSS|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.avif;*.svg;*.woff;*.woff2;*.ttf;*.otf;*.css" };
             if (dialog.ShowDialog() != DialogResult.OK) return null;
             var extension = Path.GetExtension(dialog.FileName).ToLowerInvariant();
             var stem = Regex.Replace(Path.GetFileNameWithoutExtension(dialog.FileName).ToLowerInvariant(), "[^a-z0-9_-]+", "-").Trim('-');
@@ -152,7 +154,9 @@ internal static class OverlayBridgeMethods
             var input = Read<ImportName>(p);
             using var dialog = new OpenFileDialog { Filter = "Template StreamBridge (*.zip)|*.zip" };
             if (dialog.ShowDialog() != DialogResult.OK) return null;
-            return store.Import(dialog.FileName, input.Name);
+            var warnings = new List<string>();
+            var metadata = store.Import(dialog.FileName, input.Name, warnings);
+            return new { id = metadata.Id, warnings };
         }));
     }
 

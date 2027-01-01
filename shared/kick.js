@@ -35,10 +35,12 @@ function createKickChat({
   addMessage,
   removeMessage,
   addChatEvent,
+  onRedemption,
+  onRedemptionFrame,
   isHighlightedUser,
   maxMessages
 }) {
-  function handleKickEvent(packet, seenRewards, subscriberBadges) {
+  function handleKickEvent(packet, seenRewards, subscriberBadges, channel) {
     const publication = packet?.push?.pub;
     const payload = publication?.data ?? packet;
     const eventName = payload?.event ?? publication?.tags?.event;
@@ -68,18 +70,30 @@ function createKickChat({
       addChatEvent("kick", { name: data.username, label, timestamp: data.created_at });
     } else if (event === "RewardRedeemedEvent") {
       const redemption = data.redemption || data;
-      const id = redemption.id ?? redemption.redemption_id;
+      const id = redemption.redemption_id ?? data.redemption_id ?? redemption.id;
       if (id != null) {
         if (seenRewards.has(String(id))) return;
         seenRewards.add(String(id));
         if (seenRewards.size > maxMessages) seenRewards.delete(seenRewards.values().next().value);
       }
       const user = redemption.user || redemption.redeemer || redemption.sender || {};
-      const text = redemption.user_input ?? redemption.input;
-      addMessage("kick", user.username || user.display_name || user.slug
-        || redemption.username || "Usuário", null,
-        typeof text === "string" ? text : "", redemption.redeemed_at || redemption.created_at,
-        null, null, redemption.reward?.title || redemption.reward_title || "Pontos do canal");
+      const text = redemption.user_input ?? redemption.input ?? data.user_input;
+      const name = user.username || user.display_name || user.slug || redemption.username || "Usuário";
+      const rewardId = redemption.reward?.id ?? redemption.reward_id ?? data.reward?.id ?? data.reward_id;
+      const rewardTitle = redemption.reward?.title || redemption.reward_title || data.reward?.title || data.reward_title;
+      addMessage("kick", name, null, typeof text === "string" ? text : "",
+        redemption.redeemed_at || redemption.created_at, null, null, rewardTitle || "Pontos do canal");
+      const hasRewardId = (typeof rewardId === "string" && rewardId.trim()) || Number.isSafeInteger(rewardId);
+      if (channel && onRedemption && (hasRewardId || (typeof rewardTitle === "string" && rewardTitle.trim()))) {
+        const cost = redemption.reward?.cost ?? data.reward?.cost ?? redemption.cost ?? data.cost;
+        onRedemption({
+          channel, rewardId: hasRewardId ? String(rewardId) : null,
+          id: typeof id === "string" || Number.isSafeInteger(id) ? String(id) : null,
+          user: name, reward: rewardTitle || "",
+          cost: Number.isSafeInteger(cost) && cost >= 0 ? cost : null,
+          userInput: typeof text === "string" ? text : ""
+        });
+      }
     } else if (data.sender && typeof data.content === "string") {
       const identity = data.sender.identity;
       const legacyBadges = Array.isArray(identity?.badges) ? identity.badges : [];
@@ -200,7 +214,23 @@ function createKickChat({
           return;
         }
 
-        handleKickEvent(packet, seenRewards, subscriberBadges);
+        const room = packet.push?.channel ?? packet.channel;
+        const ownRoom = !room || room === "chatrooms." + chatroomId + ".v2" || room === "chatroom_" + chatroomId;
+        if (ownRoom) {
+          if (onRedemptionFrame) {
+            const publication = packet.push?.pub;
+            const payload = publication?.data ?? packet;
+            const eventName = payload?.event ?? publication?.tags?.event;
+            if (typeof eventName === "string" && eventName.split("\\").pop() === "RewardRedeemedEvent") {
+              try {
+                onRedemptionFrame(frame.data, packet, payload.data, room, eventName);
+              } catch {
+                // Diagnostics must not interrupt redemption handling.
+              }
+            }
+          }
+          handleKickEvent(packet, seenRewards, subscriberBadges, channel);
+        }
       });
 
       currentSocket.addEventListener("error", () => {

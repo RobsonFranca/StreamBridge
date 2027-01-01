@@ -1,8 +1,27 @@
 function createOverlayTemplate(base, music = false) {
   const token = /\{\{([^{}]+)\}\}/g;
-  const parser = new DOMParser();
-  const safeTags = new Set("div section article header footer main aside span p strong b em i small h1 h2 h3 ul ol li br hr img time figure figcaption mark".split(" "));
-  const allowed = new Set(["id", "class", "title", "aria-label", "alt", "src", "style"]);
+  const html = "http://www.w3.org/1999/xhtml";
+  const svg = "http://www.w3.org/2000/svg";
+  const safeTags = new Set(("div section article header footer main aside nav span p strong b em i small big h1 h2 h3 h4 h5 h6 " +
+    "ul ol li dl dt dd br hr img time figure figcaption mark blockquote q cite abbr address code pre samp kbd var sub sup " +
+    "s u ins del bdi bdo wbr ruby rt rp table caption colgroup col thead tbody tfoot tr th td details summary meter progress style").split(" "));
+  const svgTags = new Set(("svg g defs symbol use title desc path rect circle ellipse line polyline polygon text tspan textpath " +
+    "clippath mask pattern marker lineargradient radialgradient stop filter image style feblend fecolormatrix fecomponenttransfer " +
+    "fecomposite feconvolvematrix fediffuselighting fedisplacementmap fedistantlight fedropshadow feflood fefunca fefuncb fefuncg " +
+    "fefuncr fegaussianblur femerge femergenode femorphology feoffset fepointlight fespecularlighting fespotlight fetile feturbulence").split(" "));
+  const blocked = new Set(("action background cite codebase data formaction href longdesc manifest ping poster profile src " +
+    "srcdoc srcset target usemap xlink:href is autofocus").split(" "));
+  const svgLinks = new Set(["image", "use", "textpath", "lineargradient", "radialgradient", "pattern"]);
+
+  function assetImage(value) {
+    value = value.trim();
+    if (/^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,]/i.test(value)) return value;
+    if (!/^(?:\.\/)?assets\/[a-z0-9_./-]+(?:#[^\s]*)?$/i.test(value)) return null;
+    const root = location.origin + base + "/assets/";
+    const url = new URL(value, location.origin + base + "/");
+    if (url.href.startsWith(root) && /\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(url.pathname)) return url.href;
+    return null;
+  }
 
   function conditionals(source, values) {
     const levels = [true];
@@ -21,7 +40,8 @@ function createOverlayTemplate(base, music = false) {
 
   function build(source, values = {}, fragments = {}, bindings = null) {
     const markup = source.replace(/<!--[\s\S]*?-->/g, "");
-    const xml = parser.parseFromString("<root>" + conditionals(markup, values) + "</root>", "application/xml");
+    const parsed = document.createElement("template");
+    parsed.innerHTML = conditionals(markup, values);
     function convert(parent, node) {
       if (node.nodeType === Node.TEXT_NODE) {
         let index = 0;
@@ -38,15 +58,24 @@ function createOverlayTemplate(base, music = false) {
           index = match.index + match[0].length;
         }
         parent.append(node.data.slice(index));
-      } else if (node.nodeType === Node.ELEMENT_NODE && safeTags.has(node.localName) && !node.namespaceURI) {
-        const element = document.createElement(node.localName);
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        const name = node.localName.toLowerCase();
+        const isSvg = node.namespaceURI === svg;
+        if (!(isSvg ? svgTags.has(name) : node.namespaceURI === html && safeTags.has(name))) return;
+        const element = isSvg ? document.createElementNS(svg, node.localName) : document.createElement(name);
+        if (name === "style") {
+          element.textContent = node.textContent;
+          parent.append(element);
+          return;
+        }
         for (const attribute of node.attributes) {
-          if (!allowed.has(attribute.name)) continue;
+          const attr = attribute.name.toLowerCase();
+          if (attr.startsWith("on")) continue;
           const value = attribute.value.replace(token, (_, key) => String(values[key.trim()] ?? ""));
-          if (attribute.name === "src") {
-            if (node.localName === "img" && /^\.\/assets\/[a-z0-9_-]+\.[a-z0-9]{3,5}$/.test(value))
-              element.src = base + value.slice(1);
-            else if (music && node.localName === "img" && ["{{artworkUrl}}", "{{nextArtworkUrl}}"].includes(attribute.value)) {
+          if (attr === "src" && name === "img" && !isSvg) {
+            const local = assetImage(value);
+            if (local) element.src = local;
+            else if (music && ["{{artworkUrl}}", "{{nextArtworkUrl}}"].includes(attribute.value)) {
               try {
                 const url = new URL(value);
                 if (url.protocol === "https:" && !url.port && !url.username && !url.password &&
@@ -58,11 +87,18 @@ function createOverlayTemplate(base, music = false) {
             }
             continue;
           }
-          if (attribute.name === "style") {
+          if (isSvg && ["href", "xlink:href"].includes(attr) && svgLinks.has(name)) {
+            const url = value.startsWith("#") ? value : name === "image" ? assetImage(value) : null;
+            if (url) {
+              if (attr === "xlink:href") element.setAttributeNS("http://www.w3.org/1999/xlink", attr, url);
+              else element.setAttribute("href", url);
+            }
+            continue;
+          }
+          if (blocked.has(attr) || attr.includes(":") || attribute.namespaceURI) continue;
+          if (attr === "style") {
             const apply = style => {
-              const css = style.replace(/\burl\(\s*(['"]?)(\.\/assets\/[a-z0-9_-]+\.[a-z0-9]{3,5})\1\s*\)/gi,
-                (_, quote, path) => 'url("' + base + path.slice(1) + '")');
-              if (element.style.cssText !== css) element.style.cssText = css;
+              if (element.getAttribute("style") !== style) element.setAttribute("style", style);
             };
             apply(value);
             if (bindings && /\{\{\s*progress\s*\}\}/.test(attribute.value))
@@ -76,8 +112,7 @@ function createOverlayTemplate(base, music = false) {
       }
     }
     const result = document.createDocumentFragment();
-    if (xml.documentElement.localName === "root")
-      for (const child of xml.documentElement.childNodes) convert(result, child);
+    for (const child of parsed.content.childNodes) convert(result, child);
     return result;
   }
   return build;

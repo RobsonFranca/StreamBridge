@@ -10,7 +10,8 @@ internal sealed record RewardEffect(int Duration = 5, string Message = "{{reward
     bool ShowUser = true, bool ShowPlatform = true, string? Visual = null, string? Audio = null,
     int Width = 520, int Height = 280, int X = 700, int Y = 380, bool KeepRatio = true, int Opacity = 100,
     bool Loop = false, int VideoVolume = 0, int AudioVolume = 100, string Entrance = "fade", string Exit = "fade",
-    int AnimationMs = 350, string Html = "", string Css = "");
+    int AnimationMs = 350, string Html = "", string Css = "", RewardText? Text = null);
+internal sealed record RewardText(string Font = "system", int Size = 28, string Color = "#ffffff", string Position = "over");
 internal sealed record RewardAction(Guid Id, string Name, string Description, bool Enabled, RewardEffect Effect,
     RewardLink[] Links);
 internal sealed record RewardGlobals(int Width = 1920, int Height = 1080, int Volume = 100, int IntervalMs = 500,
@@ -26,6 +27,8 @@ internal sealed partial class RewardActions : IDisposable
     private readonly System.Threading.Timer ticker;
     private readonly List<RewardRun> pending = [];
     private readonly List<RewardRun> active = [];
+    private readonly HashSet<(string Platform, string Channel, string Id)> received = [];
+    private readonly Queue<(string Platform, string Channel, string Id)> recent = new();
     private readonly Dictionary<Guid, (RewardRun Run, DateTimeOffset Expires)> previews = [];
     private int clients;
     private long revision;
@@ -177,15 +180,26 @@ internal sealed partial class RewardActions : IDisposable
     internal void Test(Guid id) { lock (gate) Enqueue(Get(id), Sample(Get(id)), true); }
 
     // Future adapters can call this after normalizing and authenticating an actual redemption.
-    internal bool Accept(RewardEvent redemption)
+    internal bool Accept(RewardEvent redemption, string? eventId = null)
     {
         lock (gate)
         {
             var action = settings.Actions.FirstOrDefault(item => item.Enabled &&
                 item.Links.Any(link => link.Key == redemption.Key));
-            if (action is null) return false;
-            Enqueue(action, redemption with { User = Limit(redemption.User, 100), Reward = Limit(redemption.Reward, 200),
+            if (action is null || disposed) return false;
+            if (eventId is not null && !KeyPart(eventId)) return false;
+            var key = (redemption.Key.Platform, redemption.Key.ChannelId, eventId ?? "");
+            if (eventId is not null && received.Contains(key)) return false;
+            var title = string.IsNullOrWhiteSpace(redemption.Reward)
+                ? action.Links.First(link => link.Key == redemption.Key).Title : redemption.Reward;
+            Enqueue(action, redemption with { User = Limit(redemption.User, 100), Reward = Limit(title, 200),
                 UserInput = Limit(redemption.UserInput ?? "", 500) }, false);
+            if (eventId is not null)
+            {
+                received.Add(key);
+                recent.Enqueue(key);
+                if (recent.Count > 1024) received.Remove(recent.Dequeue());
+            }
             return true;
         }
     }
@@ -309,6 +323,10 @@ internal sealed partial class RewardActions : IDisposable
                 Html.Length: <= 18000, Css.Length: <= 18000 } effect ||
             effect.Html.Length + effect.Css.Length > 23000 || !Animation(effect.Entrance) || !Animation(effect.Exit))
             throw OverlayJson.Invalid("Nome, duração, posição, mídia ou template da ação inválido.");
+        if (effect.Text is { } text && (text.Font is not ("system" or "arial" or "georgia" or "verdana" or "mono") ||
+            text.Size is < 8 or > 144 || !Regex.IsMatch(text.Color ?? "", @"\A#[0-9a-fA-F]{6}\z") ||
+            text.Position is not ("over" or "above" or "below" or "left" or "right")))
+            throw OverlayJson.Invalid("Aparência do texto inválida.");
         foreach (var link in action.Links) Validate(link);
         if (action.Links.Select(link => link.Key).Distinct().Count() != action.Links.Length)
             throw OverlayJson.Invalid("A ação contém vínculos duplicados.");

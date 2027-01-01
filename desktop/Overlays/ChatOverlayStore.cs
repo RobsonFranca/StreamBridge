@@ -29,7 +29,7 @@ internal sealed class ChatOverlayStore
                 ChatTemplates.Validate(ReadTemplate(Current(id)), metadata.Overrides, IsMusic);
                 projects.Add(id, metadata);
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or BridgeException) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or BridgeException or DecoderFallbackException) { }
         }
     }
 
@@ -73,11 +73,25 @@ internal sealed class ChatOverlayStore
             if (Directory.Exists(directory))
             {
                 RequireLocal(directory);
-                foreach (var file in Directory.EnumerateFiles(directory).Take(OverlayAssetFiles.MaxFiles + 1))
+                ReadAssets(directory, "");
+            }
+            void ReadAssets(string folder, string prefix)
+            {
+                foreach (var entry in Directory.EnumerateFileSystemEntries(folder))
                 {
-                    var name = Path.GetFileName(file);
-                    if (!OverlayAssetFiles.IsValidName(name)) throw OverlayJson.Invalid("Asset inválido.");
-                    assets.Add(name, ReadFile(file, OverlayAssetFiles.MaxFileSize));
+                    RequireLocal(entry);
+                    var name = prefix + Path.GetFileName(entry);
+                    if (Directory.Exists(entry))
+                    {
+                        if (!OverlayAssetFiles.IsValidDirectory(name)) throw OverlayJson.Invalid("Pasta de asset inválida.");
+                        ReadAssets(entry, name + "/");
+                    }
+                    else
+                    {
+                        if (assets.Count >= OverlayAssetFiles.MaxFiles || !OverlayAssetFiles.IsValidName(name))
+                            throw OverlayJson.Invalid("Asset inválido ou acima do limite de arquivos.");
+                        assets.Add(name, ReadFile(entry, OverlayAssetFiles.MaxFileSize));
+                    }
                 }
             }
             return new(metadata, ReadTemplate(path), assets);
@@ -94,14 +108,30 @@ internal sealed class ChatOverlayStore
             var directory = Path.Combine(Current(id), "assets");
             if (!Directory.Exists(directory)) return null;
             RequireLocal(directory);
-            var file = Path.Combine(directory, name);
-            return File.Exists(file) ? ReadFile(file, OverlayAssetFiles.MaxFileSize) : null;
+            var segments = name.Split('/');
+            foreach (var segment in segments[..^1])
+            {
+                directory = Path.Combine(directory, segment);
+                if (!Directory.Exists(directory)) return null;
+                RequireLocal(directory);
+            }
+            var file = Path.Combine(directory, segments[^1]);
+            if (!File.Exists(file)) return null;
+            var bytes = ReadFile(file, OverlayAssetFiles.MaxFileSize);
+            OverlayAssetFiles.Validate(name, bytes);
+            return bytes;
         }
     }
 
     public ChatTemplate? Template(Guid id)
     {
-        lock (gate) return projects.ContainsKey(id) ? ReadTemplate(Current(id)) : null;
+        lock (gate)
+        {
+            if (!projects.TryGetValue(id, out var metadata)) return null;
+            var template = ReadTemplate(Current(id));
+            ChatTemplates.Validate(template, metadata.Overrides, IsMusic);
+            return template;
+        }
     }
 
     public OverlayMetadata Rename(Guid id, string name)
@@ -151,13 +181,13 @@ internal sealed class ChatOverlayStore
         lock (gate) drafts.Remove(token);
     }
 
-    public OverlayProject UpdateDraft(Guid token, ChatTemplate template, ChatOverrides overrides, bool save)
+    public OverlayProject UpdateDraft(Guid token, ChatTemplate template, ChatOverrides overrides, bool save, List<string>? warnings = null)
     {
         if (template is null || overrides is null) throw OverlayJson.Invalid("Informe o template e as configurações.");
-        ChatTemplates.Validate(template, overrides, IsMusic);
         lock (gate)
         {
             var item = RequireDraft(token);
+            ChatTemplates.Validate(template, overrides, IsMusic, item.Assets, warnings);
             var current = Require(item.Metadata.Id);
             var metadata = current with { Overrides = overrides };
             var updated = item with { Template = template, Metadata = metadata };
@@ -209,25 +239,37 @@ internal sealed class ChatOverlayStore
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
-    public OverlayMetadata Import(string file, string? name)
+    public OverlayMetadata Import(string file, string? name, List<string>? warnings = null)
     {
-        if (new FileInfo(file).Length > OverlayAssetFiles.MaxTotalSize + 128 * 1024)
+        const int maxArchive = OverlayAssetFiles.MaxTotalSize + 4 * 1024 * 1024;
+        if (new FileInfo(file).Length > maxArchive)
             throw OverlayJson.Invalid("O ZIP excede o tamanho permitido.");
         using var zip = ZipFile.OpenRead(file);
-        if (zip.Entries.Count > OverlayAssetFiles.MaxFiles + 5) throw OverlayJson.Invalid("O ZIP contém arquivos demais.");
+        if (zip.Entries.Count > OverlayAssetFiles.MaxFiles * 3 + 5) throw OverlayJson.Invalid("O ZIP contém arquivos demais.");
         var entries = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        var assets = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var assets = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
         foreach (var entry in zip.Entries)
         {
             var path = entry.FullName;
-            if (path == "assets/" && entry.Length == 0) continue;
+            var unixType = (entry.ExternalAttributes >> 16) & 0xf000;
+            var directory = path.EndsWith('/') && entry.Length == 0;
+            if (!paths.Add(path) || (entry.ExternalAttributes & 0x400) != 0 ||
+                (unixType != 0 && unixType != (directory ? 0x4000 : 0x8000)))
+                throw OverlayJson.Invalid("O ZIP contém entradas duplicadas ou tipos de arquivo não permitidos.");
+            if (directory)
+            {
+                if (path != "assets/" && (!path.StartsWith("assets/") || !OverlayAssetFiles.IsValidDirectory(path[7..^1])))
+                    throw OverlayJson.Invalid("O ZIP contém um caminho não permitido.");
+                continue;
+            }
             var asset = path.StartsWith("assets/", StringComparison.Ordinal);
             if (asset ? !OverlayAssetFiles.IsValidName(path[7..]) : path is not ("config.json" or "layout.html" or "message.html" or "style.css"))
                 throw OverlayJson.Invalid("O ZIP contém caminhos ou arquivos não permitidos.");
-            var limit = asset ? OverlayAssetFiles.MaxFileSize : 96 * 1024;
+            var limit = asset ? OverlayAssetFiles.MaxFileSize : path == "config.json" ? 96 * 1024 : ChatTemplates.MaxTemplateLength * 4;
             total += entry.Length;
-            if (entry.Length > limit || total > OverlayAssetFiles.MaxTotalSize + 128 * 1024)
+            if (entry.Length > limit || total > maxArchive)
                 throw OverlayJson.Invalid("O conteúdo descompactado excede o limite permitido.");
             using var stream = entry.Open();
             var bytes = new byte[(int)entry.Length];
@@ -243,6 +285,7 @@ internal sealed class ChatOverlayStore
         var utf8 = new UTF8Encoding(false, true);
         string Text(string key) => utf8.GetString(entries[key]).TrimStart('\uFEFF');
         var template = new ChatTemplate(Text("layout.html"), IsMusic ? "" : Text("message.html"), Text("style.css"));
+        ChatTemplates.Validate(template, metadata.Overrides, IsMusic, assets, warnings);
         var portable = metadata with { Overrides = metadata.Overrides with { IgnoredUsers = null } };
         return Create(string.IsNullOrWhiteSpace(name) ? metadata.Name : name, new(portable, template, assets));
     }
@@ -265,7 +308,12 @@ internal sealed class ChatOverlayStore
             File.WriteAllText(Path.Combine(version, "layout.html"), item.Template.Layout);
             if (!IsMusic) File.WriteAllText(Path.Combine(version, "message.html"), item.Template.Message);
             File.WriteAllText(Path.Combine(version, "style.css"), item.Template.Css);
-            foreach (var (name, data) in item.Assets) File.WriteAllBytes(Path.Combine(assets, name), data);
+            foreach (var (name, data) in item.Assets)
+            {
+                var file = Path.Combine(assets, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllBytes(file, data);
+            }
             File.WriteAllText(temporary, generation);
             File.Move(temporary, pointer, overwrite: true);
             committed = true;
@@ -307,7 +355,7 @@ internal sealed class ChatOverlayStore
         ?? throw OverlayJson.Invalid("Metadados inválidos.");
     private ChatTemplate ReadTemplate(string path)
     {
-        string Text(string filename) => Encoding.UTF8.GetString(ReadFile(Path.Combine(path, filename), 96 * 1024));
+        string Text(string filename) => OverlayAssetFiles.Utf8.GetString(ReadFile(Path.Combine(path, filename), ChatTemplates.MaxTemplateLength * 4));
         return new(Text("layout.html"), IsMusic ? "" : Text("message.html"), Text("style.css"));
     }
     private static byte[] ReadFile(string path, int limit)

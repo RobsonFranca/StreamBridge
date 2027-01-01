@@ -12,9 +12,41 @@ internal static class RewardActionBridge
         RewardLink[]? Links = null, RewardLink? Link = null, bool Transfer = false,
         RewardGlobals? Globals = null, string? Control = null, bool AudioOnly = false, bool Muted = false);
 
-    internal static void Register(BridgeMethodRegistry registry, OverlayServer server)
+    private sealed record Redemption(string Channel, string? RewardId, string? Id,
+        string User, string Reward, long? Cost, string? UserInput);
+
+    internal static void Register(BridgeMethodRegistry registry, OverlayServer server, RewardsService catalog)
     {
         var actions = server.RewardAlerts;
+        void RegisterRedemption(string platform, string channelPattern) => registry.Register($"rewards.{platform}.redeemed", async (parameters, cancellation) =>
+        {
+            Redemption? eventData;
+            try { eventData = parameters.Deserialize<Redemption>(OverlayJson.Options); }
+            catch (JsonException) { throw OverlayJson.Invalid("Evento de resgate inválido."); }
+            if (eventData is not { Channel.Length: > 0 and <= 64, User: not null, Reward: not null } item ||
+                !System.Text.RegularExpressions.Regex.IsMatch(item.Channel, channelPattern))
+                throw OverlayJson.Invalid("Evento de resgate inválido.");
+            var rewardId = item.RewardId;
+            var cost = item.Cost;
+            string? resolvedId = null;
+            if (string.IsNullOrWhiteSpace(rewardId))
+            {
+                if (platform != "kick" || item.Reward.Length > 200 || string.IsNullOrWhiteSpace(item.Reward))
+                    return new { status = "unresolved", resolvedId };
+
+                var reward = await catalog.ResolveKickTitle(item.Channel, item.Reward, cancellation).ConfigureAwait(false);
+                if (reward is null) return new { status = "unresolved", resolvedId };
+                rewardId = resolvedId = reward.Id;
+                cost ??= reward.Cost;
+            }
+
+            var accepted = actions.Accept(new(new RewardKey(platform, item.Channel, rewardId), item.User,
+                item.Reward, cost, item.UserInput), item.Id);
+            return new { status = accepted ? "published" : "ignored", resolvedId };
+        });
+        RegisterRedemption("kick", @"\A[a-z0-9_-]+\z");
+        RegisterRedemption("twitch", @"\A[0-9]+\z");
+
         registry.Register("rewards.actions", (parameters, _) =>
         {
             try
@@ -65,6 +97,15 @@ internal static class RewardActionBridge
                 if (url is null) throw OverlayJson.Invalid("O servidor de overlays está parado.");
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
                 return true;
+            case "selectMedia":
+                var filter = input.Name switch
+                {
+                    "visual" => "Imagem ou vídeo|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm",
+                    "audio" => "Som|*.mp3;*.wav;*.ogg;*.m4a",
+                    _ => throw OverlayJson.Invalid("Tipo de mídia inválido.")
+                };
+                using (var file = new OpenFileDialog { Filter = filter })
+                    return file.ShowDialog() == DialogResult.OK ? actions.AddAsset(input.Id, file.FileName, input.Name) : null;
             case "addAsset":
                 using (var file = new OpenFileDialog
                 {

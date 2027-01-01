@@ -2,6 +2,7 @@
   const transport = window.chrome?.webview;
   const defaultTimeoutMs = 5000;
   const maxMessageLength = 64 * 1024;
+  const maxEditorMessageLength = 4 * 1024 * 1024;
   const pending = new Map();
   const listeners = new Map();
   let status = transport ? "connecting" : "web";
@@ -28,7 +29,8 @@
       } catch {
         throw bridgeError("INVALID_PARAMS", "Os parâmetros devem ser serializáveis em JSON.");
       }
-      if (json.length > maxMessageLength)
+      const editor = /^overlay\.(?:chat|music)\.editor\.(?:validate|save)$/.test(method);
+      if (json.length > (editor ? maxEditorMessageLength : maxMessageLength))
         throw bridgeError("REQUEST_TOO_LARGE", "A solicitação excede o tamanho permitido.");
       const message = JSON.parse(json);
       if (!message.params || typeof message.params !== "object" || Array.isArray(message.params))
