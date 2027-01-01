@@ -10,7 +10,13 @@
     ["bits:read", "Bits"],
     ["channel:read:hype_train", "Hype Train"]
   ]);
+  const kickScopeLabels = new Map([
+    ["user:read", "Perfil"],
+    ["channel:read", "Dados do canal"],
+    ["channel:rewards:read", "Recompensas e resgates"]
+  ]);
   let pending = null;
+  let disconnecting = false;
   let revision = 0;
   let refreshing = false;
 
@@ -20,11 +26,11 @@
     const view = states.get(platform);
     const account = view?.account;
     const waiting = pending === platform;
-    find("status").textContent = waiting ?
+    find("status").textContent = waiting && disconnecting ? "Desconectando…" : waiting ?
       "Aguardando retorno do navegador…" : view?.message ?? "Consultando sessão…";
     find("name").textContent = account?.name ?? "";
     find("channel").textContent = account?.channel ? "Canal da conta: @" + account.channel : "";
-    const scopeLabel = scope => platform === "twitch" ? twitchScopeLabels.get(scope) ?? scope : scope;
+    const scopeLabel = scope => platform === "twitch" ? twitchScopeLabels.get(scope) ?? scope : kickScopeLabels.get(scope) ?? scope;
     const granted = account?.scopes?.map(scopeLabel) ?? [];
     const missing = view?.missingScopes?.map(scopeLabel) ?? [];
     find("scopes").textContent = [
@@ -43,10 +49,10 @@
     const reconnect = ["expired", "limited", "unavailable", "error"].includes(view?.state);
     find("connect").hidden = Boolean(account) && !reconnect;
     find("connect").disabled = Boolean(pending) || !view || view.state === "unconfigured";
-    find("connect").textContent = platform === "twitch" && view?.state === "limited" ? "Reautorizar" : reconnect ? "Reconectar" : "Conectar";
+    find("connect").textContent = view?.state === "limited" ? "Reautorizar" : reconnect ? "Reconectar" : "Conectar";
     find("disconnect").hidden = !account && !["limited", "unavailable"].includes(view?.state);
     find("disconnect").disabled = Boolean(pending);
-    find("cancel").hidden = !waiting;
+    find("cancel").hidden = !waiting || disconnecting;
   }
 
   async function refresh() {
@@ -66,6 +72,7 @@
   async function change(platform, operation) {
     if (pending) return;
     revision++;
+    disconnecting = operation === "disconnect";
     pending = platform;
     platforms.forEach(render);
     try {

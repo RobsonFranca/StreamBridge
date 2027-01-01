@@ -6,6 +6,19 @@ namespace StreamBridge.Desktop.Auth;
 
 internal sealed record OAuthAccount(string Name, string? Avatar, string? Channel, string? ChannelId, string[] Scopes);
 
+internal sealed class WorkerFailure(HttpStatusCode status, DateTimeOffset? retryAt = null)
+    : HttpRequestException(status switch
+    {
+        HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized => "Parâmetros ou autorização inválidos. Reconecte a Kick.",
+        HttpStatusCode.TooManyRequests => $"Limite de solicitações da Kick atingido. Tente após {retryAt?.LocalDateTime:T}.",
+        HttpStatusCode.InternalServerError => "Erro de configuração do serviço de autenticação da Kick.",
+        HttpStatusCode.BadGateway => "A comunicação com a Kick falhou ou a resposta foi inválida.",
+        _ => "Serviço de autenticação da Kick temporariamente indisponível."
+    }, null, status)
+{
+    internal DateTimeOffset? RetryAt => retryAt;
+}
+
 internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
 {
     internal async Task<OAuthTokens> Exchange(string code, string verifier, CancellationToken token) =>
@@ -30,14 +43,17 @@ internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
         }
         using var request = new HttpRequestMessage(HttpMethod.Post, config.TokenUrl);
         request.Content = new FormUrlEncodedContent(fields);
-        using var document = await Send(request, token).ConfigureAwait(false);
+        using var document = await Send(request, token, worker: config.IsKick).ConfigureAwait(false);
         var data = document.RootElement;
         var access = String(data, "access_token");
         var expiry = Field(data, "expires_in").ToString();
         var refresh = String(data, "refresh_token");
         if (string.IsNullOrWhiteSpace(access) || !int.TryParse(expiry, out var seconds) || seconds <= 0 ||
             (config.IsKick && !string.Equals(String(data, "token_type"), "bearer", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (config.IsKick) throw new WorkerFailure(HttpStatusCode.BadGateway);
             throw new OAuthFailure("O provedor não retornou uma sessão utilizável.");
+        }
         var scopes = Scopes(Field(data, "scope"));
         return new(config.ClientId, access, string.IsNullOrWhiteSpace(refresh) ? previous?.RefreshToken : refresh,
             DateTimeOffset.UtcNow.AddSeconds(seconds), scopes.Length > 0 ? scopes : previous?.Scopes ?? []);
@@ -120,16 +136,26 @@ internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
         return await Send(request, token).ConfigureAwait(false);
     }
 
-    private async Task<JsonDocument> Send(HttpRequestMessage request, CancellationToken token)
+    private async Task<JsonDocument> Send(HttpRequestMessage request, CancellationToken token, bool worker = false)
     {
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode && worker)
+        {
+            var retry = response.Headers.RetryAfter;
+            var now = DateTimeOffset.UtcNow;
+            var until = retry?.Date ?? now.Add(retry?.Delta ?? TimeSpan.Zero);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests && until <= now)
+                until = now.AddMinutes(1);
+            throw new WorkerFailure(response.StatusCode, until > now ? until : null);
+        }
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException("O provedor rejeitou a solicitação OAuth.", null, response.StatusCode);
         await using var content = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         var buffer = new byte[256 * 1024 + 1];
         var length = await content.ReadAtLeastAsync(buffer, buffer.Length, false, token).ConfigureAwait(false);
         if (length == buffer.Length) throw new OAuthFailure("Resposta OAuth acima do limite.");
-        return JsonDocument.Parse(buffer.AsMemory(0, length));
+        try { return JsonDocument.Parse(buffer.AsMemory(0, length)); }
+        catch (JsonException) when (worker) { throw new WorkerFailure(HttpStatusCode.BadGateway); }
     }
 
     private static string? Avatar(string? value) =>

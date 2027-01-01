@@ -19,6 +19,7 @@ internal sealed class OAuthSessions
         internal View Status = config is null ? new("unconfigured", $"Configure o OAuth de {label} para conectar.")
             : new("disconnected", "Conta desconectada.");
         internal DateTimeOffset CheckAfter;
+        internal DateTimeOffset RetryAfter;
     }
 
     private static readonly HttpClient DefaultHttp = new(new HttpClientHandler
@@ -131,7 +132,8 @@ internal sealed class OAuthSessions
         if (!await slot.Gate.WaitAsync(0, cancellation).ConfigureAwait(false)) return;
         try
         {
-            if (slot.Tokens is { } session && (DateTimeOffset.UtcNow >= slot.CheckAfter ||
+            if (DateTimeOffset.UtcNow >= slot.RetryAfter && slot.Tokens is { } session &&
+                (DateTimeOffset.UtcNow >= slot.CheckAfter ||
                 session.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(2)))
                 await Update(slot, cancellation).ConfigureAwait(false);
         }
@@ -165,6 +167,8 @@ internal sealed class OAuthSessions
             await slot.Gate.WaitAsync(timeout.Token).ConfigureAwait(false);
             try
             {
+                if (DateTimeOffset.UtcNow < slot.RetryAfter)
+                    return slot.Status with { Message = $"Aguarde até {slot.RetryAfter.LocalDateTime:T} para tentar novamente." };
                 var previous = slot.Status;
                 slot.Status = new("connecting", "Aguardando autorização no navegador.");
                 try
@@ -178,6 +182,7 @@ internal sealed class OAuthSessions
                 }
                 catch (Exception error) when (IsExpected(error))
                 {
+                    if (error is WorkerFailure { RetryAt: { } until }) slot.RetryAfter = until;
                     slot.Status = new(previous.Account is null ? "error" : previous.State, ConnectMessage(config, error, userCancel),
                         previous.Account, previous.MissingScopes);
                 }
@@ -193,7 +198,8 @@ internal sealed class OAuthSessions
         var slot = slots[platform];
         lock (loginLock)
             if (login is { } pending && pending.Name == platform) pending.Cancel.Cancel();
-        await slot.Gate.WaitAsync(cancellation).ConfigureAwait(false);
+        // Finish local logout even if the bridge caller times out while refresh owns the gate.
+        await slot.Gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             try { slot.Vault.Remove(); }
@@ -221,11 +227,12 @@ internal sealed class OAuthSessions
         var provider = slot.Provider!;
         try
         {
-            if (tokens.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(2) && tokens.RefreshToken is not null)
+            var renew = tokens.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(2) && tokens.RefreshToken is not null;
+            if (renew)
                 tokens = await Refresh(slot, provider, tokens, cancellation).ConfigureAwait(false);
             OAuthAccount account;
             try { account = await provider.Validate(tokens, cancellation).ConfigureAwait(false); }
-            catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Unauthorized && tokens.RefreshToken is not null)
+            catch (HttpRequestException error) when (!renew && error.StatusCode == HttpStatusCode.Unauthorized && tokens.RefreshToken is not null)
             {
                 tokens = await Refresh(slot, provider, tokens, cancellation).ConfigureAwait(false);
                 account = await provider.Validate(tokens, cancellation).ConfigureAwait(false);
@@ -233,12 +240,15 @@ internal sealed class OAuthSessions
             if (tokens.ExpiresAt <= DateTimeOffset.UtcNow) Expire(slot, "Sessão expirada. Reconecte a conta.");
             else Connected(slot, account);
         }
-        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest)
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Unauthorized ||
+            (error.StatusCode == HttpStatusCode.BadRequest && (error is WorkerFailure || !slot.Config!.IsKick)))
         { Expire(slot, "Sessão expirada ou revogada. Reconecte a conta."); }
         catch (Exception error) when (!cancellation.IsCancellationRequested && IsExpected(error))
         {
-            slot.CheckAfter = DateTimeOffset.UtcNow.AddMinutes(5);
-            slot.Status = new("unavailable", "Não foi possível validar a sessão agora.", slot.Status.Account);
+            var worker = error as WorkerFailure;
+            slot.RetryAfter = worker?.RetryAt ?? DateTimeOffset.UtcNow.AddMinutes(1);
+            slot.CheckAfter = slot.RetryAfter;
+            slot.Status = new("unavailable", worker?.Message ?? "Não foi possível validar a sessão agora. Tentaremos novamente.", slot.Status.Account);
         }
     }
 
@@ -264,7 +274,7 @@ internal sealed class OAuthSessions
         var message = complete ? "Conta conectada." : config.IsKick
             ? "Conta conectada com permissões faltantes. Reconecte para revisar a autorização."
             : "Conta conectada com permissões faltantes. Reautorize a conta para concedê-las.";
-        slot.Status = new(complete ? "connected" : "limited", message, account, config.IsKick ? null : missing);
+        slot.Status = new(complete ? "connected" : "limited", message, account, missing);
     }
 
     private static void Expire(Slot slot, string message)
@@ -278,6 +288,7 @@ internal sealed class OAuthSessions
     private static string ConnectMessage(OAuthConfiguration config, Exception error, CancellationTokenSource userCancel) => error switch
     {
         OperationCanceledException => userCancel.IsCancellationRequested ? "Autorização cancelada." : "Tempo de autorização esgotado.",
+        WorkerFailure worker => worker.Message,
         OAuthFailure failure => failure.Message,
         HttpRequestException { StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized } when !config.IsKick =>
             "A Twitch rejeitou a autorização. Confira se o aplicativo é Público e se a URL de retorno coincide com o cadastro.",
