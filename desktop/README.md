@@ -1,5 +1,7 @@
 # StreamBridge para Windows
 
+[Login opcional da Kick e Twitch, sessões e testes](Auth/README.md)
+
 ## Versionamento da beta
 
 - **Desktop**. Altere `<Version>` em `desktop/StreamBridge.Desktop.csproj`. O método `app.getInfo` lê a versão informacional do executável.
