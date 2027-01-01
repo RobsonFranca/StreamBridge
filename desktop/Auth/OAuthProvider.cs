@@ -12,7 +12,7 @@ internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
         await GetTokens(new()
         {
             ["grant_type"] = "authorization_code", ["code"] = code,
-            ["redirect_uri"] = config.Redirect.OriginalString, ["code_verifier"] = verifier
+            ["code_verifier"] = verifier
         }, null, token).ConfigureAwait(false);
 
     internal async Task<OAuthTokens> Refresh(OAuthTokens previous, CancellationToken token) =>
@@ -23,18 +23,23 @@ internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
 
     private async Task<OAuthTokens> GetTokens(Dictionary<string, string> fields, OAuthTokens? previous, CancellationToken token)
     {
-        fields["client_id"] = config.ClientId;
-        if (config.IsKick) fields["client_secret"] = config.ClientSecret!;
-        using var request = new HttpRequestMessage(HttpMethod.Post, config.Host + "/token");
+        if (!config.IsKick)
+        {
+            fields["client_id"] = config.ClientId;
+            if (previous is null) fields["redirect_uri"] = config.Redirect.OriginalString;
+        }
+        using var request = new HttpRequestMessage(HttpMethod.Post, config.TokenUrl);
         request.Content = new FormUrlEncodedContent(fields);
         using var document = await Send(request, token).ConfigureAwait(false);
         var data = document.RootElement;
         var access = String(data, "access_token");
         var expiry = Field(data, "expires_in").ToString();
-        if (string.IsNullOrEmpty(access) || !int.TryParse(expiry, out var seconds) || seconds <= 0)
+        var refresh = String(data, "refresh_token");
+        if (string.IsNullOrWhiteSpace(access) || !int.TryParse(expiry, out var seconds) || seconds <= 0 ||
+            (config.IsKick && !string.Equals(String(data, "token_type"), "bearer", StringComparison.OrdinalIgnoreCase)))
             throw new OAuthFailure("O provedor não retornou uma sessão utilizável.");
         var scopes = Scopes(Field(data, "scope"));
-        return new(config.ClientId, access, String(data, "refresh_token") ?? previous?.RefreshToken,
+        return new(config.ClientId, access, string.IsNullOrWhiteSpace(refresh) ? previous?.RefreshToken : refresh,
             DateTimeOffset.UtcNow.AddSeconds(seconds), scopes.Length > 0 ? scopes : previous?.Scopes ?? []);
     }
 
@@ -72,17 +77,15 @@ internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
             Avatar(String(account, "profile_picture")), channel, channel is null ? null : userId, session.Scopes);
     }
 
-    internal async Task<bool> Revoke(OAuthTokens session, CancellationToken token)
+    internal async Task<bool> RevokeTwitch(OAuthTokens session, CancellationToken token)
     {
-        var entries = new[] { (session.RefreshToken, "refresh_token"), (session.AccessToken, "access_token") };
+        if (config.IsKick) throw new InvalidOperationException();
         var complete = true;
-        foreach (var (value, type) in entries)
+        foreach (var value in new[] { session.RefreshToken, session.AccessToken })
         {
             if (string.IsNullOrEmpty(value)) continue;
-            var url = config.Host + "/revoke";
-            using var request = new HttpRequestMessage(HttpMethod.Post, config.IsKick
-                ? url + "?token=" + Uri.EscapeDataString(value) + "&token_hint_type=" + type : url);
-            if (!config.IsKick) request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            using var request = new HttpRequestMessage(HttpMethod.Post, config.Host + "/revoke");
+            request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
                 { ["client_id"] = config.ClientId, ["token"] = value });
             using var response = await http.SendAsync(request, token).ConfigureAwait(false);
             complete &= response.IsSuccessStatusCode ||
@@ -99,7 +102,7 @@ internal sealed class OAuthProvider(OAuthConfiguration config, HttpClient http)
             Uri.EscapeDataString(status), session, timeout.Token).ConfigureAwait(false);
         // Never let a response echo credentials from the current OAuth session into WebView2.
         var json = response.RootElement.GetRawText();
-        foreach (var secret in new[] { session.AccessToken, session.RefreshToken, config.ClientSecret })
+        foreach (var secret in new[] { session.AccessToken, session.RefreshToken })
         {
             if (!string.IsNullOrEmpty(secret))
                 json = json.Replace(JsonSerializer.Serialize(secret)[1..^1], "[oculto]", StringComparison.Ordinal)

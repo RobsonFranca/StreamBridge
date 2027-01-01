@@ -31,16 +31,14 @@ internal sealed class OAuthSessions
     private readonly Action<Uri>? open;
     private (string Name, CancellationTokenSource Cancel)? login;
 
-    internal OAuthSessions(string profile, IReadOnlyDictionary<string, string>? configuration = null,
-        HttpClient? http = null, Action<Uri>? open = null)
+    internal OAuthSessions(string profile, HttpClient? http = null, Action<Uri>? open = null)
     {
-        var values = configuration ?? OAuthConfiguration.Load();
         http ??= DefaultHttp;
         this.open = open;
         slots = new(StringComparer.Ordinal)
         {
-            ["twitch"] = new(OAuthConfiguration.From("twitch", values), new(profile, "twitch"), http, "Twitch"),
-            ["kick"] = new(OAuthConfiguration.From("kick", values), new(profile, "kick"), http, "Kick")
+            ["twitch"] = new(OAuthConfiguration.Twitch, new(profile, "twitch"), http, "Twitch"),
+            ["kick"] = new(OAuthConfiguration.Kick, new(profile, "kick"), http, "Kick")
         };
     }
 
@@ -205,9 +203,10 @@ internal sealed class OAuthSessions
             slot.Tokens = null;
             if (slot.Config is null) return slot.Status;
             var revoked = true;
+            if (slot.Config.IsKick) return slot.Status = new("disconnected", "Conta Kick desconectada neste computador.");
             if (tokens is not null && slot.Provider is not null)
             {
-                try { revoked = await slot.Provider.Revoke(tokens, cancellation).ConfigureAwait(false); }
+                try { revoked = await slot.Provider.RevokeTwitch(tokens, cancellation).ConfigureAwait(false); }
                 catch (Exception error) when (IsExpected(error)) { revoked = false; }
             }
             return slot.Status = new("disconnected", revoked ? "Conta desconectada."

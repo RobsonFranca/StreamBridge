@@ -70,7 +70,12 @@ internal static class OAuthLoopback
             if (!config.IsKick && reauthorize) parameters["force_verify"] = "true";
             var uri = new Uri(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(config.Host + "/authorize", parameters));
             if (open is not null) open(uri);
-            else Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+            else
+            {
+                try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+                catch (System.ComponentModel.Win32Exception)
+                { throw new OAuthFailure("Não foi possível abrir o navegador padrão do Windows."); }
+            }
             var code = await result.Task.WaitAsync(cancellation).ConfigureAwait(false);
             return (code ?? throw new OAuthFailure("Autorização cancelada ou negada no navegador."), verifier);
         }
